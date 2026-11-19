@@ -90,11 +90,13 @@ STRUCTURED_MEMORY_SCHEMA_CONFIGS = [
 
 
 def test_update_memory_bank(client):
-    memory_bank = client.memory_banks.create(
-        managed_semantic_memory_config={
+    # `_update` is the Reasoning Engine method, so create a Memory Bank backed
+    # by a Reasoning Engine; `create` makes a top-level Memory Bank.
+    memory_operation = client.memory_banks._create(
+        memory_bank_config={
             "generation_config": GENERATION_CONFIG,
             "similarity_search_config": SIMILARITY_SEARCH_CONFIG,
-            "unstructured_memory_configs": UNSTRUCTURED_MEMORY_CONFIGS,
+            "customization_configs": UNSTRUCTURED_MEMORY_CONFIGS,
             "structured_memory_configs": STRUCTURED_MEMORY_SCHEMA_CONFIGS,
             "ttl_config": TTL_CONFIG,
             "disable_memory_revisions": True,
@@ -104,8 +106,12 @@ def test_update_memory_bank(client):
             "description": DESCRIPTION,
         },
     )
+    # Give time for the operation to complete.
+    time.sleep(10)
+    # Extract the ReasoningEngine name from the operation name.
+    name = "/".join(memory_operation.name.split("/")[0:-2])
     try:
-        memory_bank = client.memory_banks.get(name=memory_bank.name)
+        memory_bank = client.memory_banks.get(name=name)
         assert memory_bank.name == memory_bank.name
         assert memory_bank.display_name == DISPLAY_NAME
         assert memory_bank.description == DESCRIPTION
@@ -162,11 +168,13 @@ pytest_plugins = ("pytest_asyncio",)
 
 @pytest.mark.asyncio
 async def test_create_memory_bank_async(client):
-    memory_bank = await client.aio.memory_banks.create(
-        managed_semantic_memory_config={
+    # `_update` is the Reasoning Engine method, so create a Memory Bank backed
+    # by a Reasoning Engine; `create` makes a top-level Memory Bank.
+    memory_operation = await client.aio.memory_banks._create(
+        memory_bank_config={
             "generation_config": GENERATION_CONFIG,
             "similarity_search_config": SIMILARITY_SEARCH_CONFIG,
-            "unstructured_memory_configs": UNSTRUCTURED_MEMORY_CONFIGS,
+            "customization_configs": UNSTRUCTURED_MEMORY_CONFIGS,
             "structured_memory_configs": STRUCTURED_MEMORY_SCHEMA_CONFIGS,
             "ttl_config": TTL_CONFIG,
             "disable_memory_revisions": True,
@@ -176,8 +184,12 @@ async def test_create_memory_bank_async(client):
             "description": DESCRIPTION,
         },
     )
+    # Give time for the operation to complete.
+    time.sleep(10)
+    # Extract the ReasoningEngine name from the operation name.
+    name = "/".join(memory_operation.name.split("/")[0:-2])
     try:
-        memory_bank = await client.aio.memory_banks.get(name=memory_bank.name)
+        memory_bank = await client.aio.memory_banks.get(name=name)
         assert memory_bank.name == memory_bank.name
         assert memory_bank.display_name == DISPLAY_NAME
         assert memory_bank.description == DESCRIPTION

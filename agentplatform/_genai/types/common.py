@@ -12295,6 +12295,89 @@ _GetMemoryBankOperationParametersOrDict = Union[
 ]
 
 
+class _CreateMemoryBankResourceRequestParameters(_common.BaseModel):
+    """Parameters for creating a top-level Memory Bank resource."""
+
+    managed_semantic_memory_config: Optional[ManagedSemanticMemoryConfig] = Field(
+        default=None, description=""""""
+    )
+    config: Optional[CreateMemoryBankConfig] = Field(default=None, description="""""")
+
+
+class _CreateMemoryBankResourceRequestParametersDict(TypedDict, total=False):
+    """Parameters for creating a top-level Memory Bank resource."""
+
+    managed_semantic_memory_config: Optional[ManagedSemanticMemoryConfigDict]
+    """"""
+
+    config: Optional[CreateMemoryBankConfigDict]
+    """"""
+
+
+_CreateMemoryBankResourceRequestParametersOrDict = Union[
+    _CreateMemoryBankResourceRequestParameters,
+    _CreateMemoryBankResourceRequestParametersDict,
+]
+
+
+class ListMemoryBanksResponse(_common.BaseModel):
+    """The response for listing Memory Banks."""
+
+    memory_banks: Optional[list[MemoryBank]] = Field(
+        default=None, description="""The list of Memory Banks."""
+    )
+    next_page_token: Optional[str] = Field(
+        default=None,
+        description="""A token, which can be sent as `page_token` to retrieve the next page. If this field is omitted, there are no subsequent pages.""",
+    )
+
+
+class ListMemoryBanksResponseDict(TypedDict, total=False):
+    """The response for listing Memory Banks."""
+
+    memory_banks: Optional[list[MemoryBankDict]]
+    """The list of Memory Banks."""
+
+    next_page_token: Optional[str]
+    """A token, which can be sent as `page_token` to retrieve the next page. If this field is omitted, there are no subsequent pages."""
+
+
+ListMemoryBanksResponseOrDict = Union[
+    ListMemoryBanksResponse, ListMemoryBanksResponseDict
+]
+
+
+class _UpdateMemoryBankResourceRequestParameters(_common.BaseModel):
+    """Parameters for updating a top-level Memory Bank resource."""
+
+    name: Optional[str] = Field(
+        default=None, description="""Name of the Memory Bank."""
+    )
+    managed_semantic_memory_config: Optional[ManagedSemanticMemoryConfig] = Field(
+        default=None, description=""""""
+    )
+    config: Optional[UpdateMemoryBankConfig] = Field(default=None, description="""""")
+
+
+class _UpdateMemoryBankResourceRequestParametersDict(TypedDict, total=False):
+    """Parameters for updating a top-level Memory Bank resource."""
+
+    name: Optional[str]
+    """Name of the Memory Bank."""
+
+    managed_semantic_memory_config: Optional[ManagedSemanticMemoryConfigDict]
+    """"""
+
+    config: Optional[UpdateMemoryBankConfigDict]
+    """"""
+
+
+_UpdateMemoryBankResourceRequestParametersOrDict = Union[
+    _UpdateMemoryBankResourceRequestParameters,
+    _UpdateMemoryBankResourceRequestParametersDict,
+]
+
+
 class MemoryConfig(_common.BaseModel):
     """Config for creating a Memory."""
 
@@ -33533,33 +33616,6 @@ class DeployOptionDict(TypedDict, total=False):
 
 
 DeployOptionOrDict = Union[DeployOption, DeployOptionDict]
-
-
-class ListMemoryBanksResponse(_common.BaseModel):
-    """The response for listing Memory Banks."""
-
-    memory_banks: Optional[list[MemoryBank]] = Field(
-        default=None, description="""The list of Memory Banks."""
-    )
-    next_page_token: Optional[str] = Field(
-        default=None,
-        description="""A token, which can be sent as `page_token` to retrieve the next page. If this field is omitted, there are no subsequent pages.""",
-    )
-
-
-class ListMemoryBanksResponseDict(TypedDict, total=False):
-    """The response for listing Memory Banks."""
-
-    memory_banks: Optional[list[MemoryBankDict]]
-    """The list of Memory Banks."""
-
-    next_page_token: Optional[str]
-    """A token, which can be sent as `page_token` to retrieve the next page. If this field is omitted, there are no subsequent pages."""
-
-
-ListMemoryBanksResponseOrDict = Union[
-    ListMemoryBanksResponse, ListMemoryBanksResponseDict
-]
 
 
 class Runtime(_common.BaseModel):
