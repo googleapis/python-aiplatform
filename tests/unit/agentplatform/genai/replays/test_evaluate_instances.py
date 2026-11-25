@@ -226,7 +226,7 @@ def test_evaluate_method_with_interaction(client):
 
     evaluation_result = client.evals.evaluate(
         dataset=eval_dataset,
-        metrics=[types.RubricMetric.MULTI_TURN_TASK_SUCCESS],
+        metrics=[types.RubricMetric.MULTI_TURN_TASK_SUCCESS(version="v1")],
     )
 
     assert isinstance(evaluation_result, types.EvaluationResult)
