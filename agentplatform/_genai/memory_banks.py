@@ -350,6 +350,9 @@ def _MemoryBank_from_vertex(
     if getv(from_object, ["encryptionSpec"]) is not None:
         setv(to_object, ["encryption_spec"], getv(from_object, ["encryptionSpec"]))
 
+    if getv(from_object, ["labels"]) is not None:
+        setv(to_object, ["labels"], getv(from_object, ["labels"]))
+
     return to_object
 
 
