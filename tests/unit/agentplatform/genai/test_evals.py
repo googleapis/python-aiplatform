@@ -7241,6 +7241,50 @@ class TestSessionInput:
         assert session_input.user_id == "user1"
         assert session_input.state == {"key": "value"}
 
+    def test_agent_run_config_session_input_to_vertex(self):
+        inference_config = agentplatform_genai_types.EvaluationRunInferenceConfig(
+            agent_run_config=agentplatform_genai_types.AgentRunConfig(
+                agent_engine="projects/p/locations/l/reasoningEngines/1",
+                session_input=agentplatform_genai_types.evals.SessionInput(
+                    user_id="user1",
+                    state={"key": "value"},
+                    app_name="local_app",
+                ),
+            )
+        )
+
+        request = evals._EvaluationRunInferenceConfig_to_vertex(inference_config)
+
+        # The API field is `session_state`; `app_name` is local-only.
+        assert request["agentRunConfig"] == {
+            "agentEngine": "projects/p/locations/l/reasoningEngines/1",
+            "sessionInput": {
+                "userId": "user1",
+                "sessionState": {"key": "value"},
+            },
+        }
+
+    def test_agent_run_config_session_input_from_vertex(self):
+        response = {
+            "agentRunConfig": {
+                "agentEngine": "projects/p/locations/l/reasoningEngines/1",
+                "sessionInput": {
+                    "userId": "user1",
+                    "sessionState": {"key": "value"},
+                },
+            }
+        }
+
+        inference_config = (
+            agentplatform_genai_types.EvaluationRunInferenceConfig.model_validate(
+                evals._EvaluationRunInferenceConfig_from_vertex(response)
+            )
+        )
+
+        session_input = inference_config.agent_run_config.session_input
+        assert session_input.user_id == "user1"
+        assert session_input.state == {"key": "value"}
+
 
 @pytest.mark.usefixtures("google_auth_mock")
 class TestBuildEvaluationInstance:
@@ -12857,10 +12901,10 @@ class TestCreateEvaluationRunGeminiAgent:
         request_body = self._get_create_run_body()
         agent_run_config = self._agent_run_config(request_body)
         assert (
-            agent_run_config["gemini_agent_config"]["gemini_agent"]
+            agent_run_config["geminiAgentConfig"]["gemini_agent"]
             == _TEST_GEMINI_AGENT
         )
-        assert "agent_engine" not in agent_run_config
+        assert "agentEngine" not in agent_run_config
         # agent_info.name overrides the default candidate name.
         inference_configs = request_body["inferenceConfigs"]
         assert "gemini-agent" in inference_configs
@@ -12890,8 +12934,8 @@ class TestCreateEvaluationRunGeminiAgent:
 
         request_body = self._get_create_run_body()
         agent_run_config = self._agent_run_config(request_body)
-        assert "gemini_agent_config" not in agent_run_config
-        assert agent_run_config["agent_engine"] == _TEST_AGENT_ENGINE
+        assert "geminiAgentConfig" not in agent_run_config
+        assert agent_run_config["agentEngine"] == _TEST_AGENT_ENGINE
         # agent_info.name overrides the default candidate name.
         inference_configs = request_body["inferenceConfigs"]
         assert "ae-agent" in inference_configs
@@ -12923,10 +12967,10 @@ class TestCreateEvaluationRunGeminiAgent:
         request_body = self._get_create_run_body()
         agent_run_config = self._agent_run_config(request_body)
         assert (
-            agent_run_config["gemini_agent_config"]["gemini_agent"]
+            agent_run_config["geminiAgentConfig"]["gemini_agent"]
             == _TEST_GEMINI_AGENT
         )
-        assert "agent_engine" not in agent_run_config
+        assert "agentEngine" not in agent_run_config
         # Default candidate name should match the constant.
         inference_configs = request_body["inferenceConfigs"]
         assert _evals_common._DEFAULT_CANDIDATE_NAME in inference_configs
@@ -12983,8 +13027,8 @@ class TestCreateEvaluationRunGeminiAgent:
 
         request_body = self._get_create_run_body()
         agent_run_config = self._agent_run_config(request_body)
-        assert agent_run_config["agent_engine"] == _TEST_AGENT_ENGINE
-        assert "gemini_agent_config" not in agent_run_config
+        assert agent_run_config["agentEngine"] == _TEST_AGENT_ENGINE
+        assert "geminiAgentConfig" not in agent_run_config
         # Default candidate name should match the constant.
         inference_configs = request_body["inferenceConfigs"]
         assert _evals_common._DEFAULT_CANDIDATE_NAME in inference_configs

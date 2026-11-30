@@ -36,6 +36,35 @@ class Importance(_common.CaseInSensitiveEnum):
     """Low importance."""
 
 
+class SessionInput(_common.BaseModel):
+    """Input to initialize a session and run an agent, used for agent evaluation."""
+
+    user_id: Optional[str] = Field(default=None, description="""The user id.""")
+    state: Optional[dict[str, str]] = Field(
+        default=None, description="""The state of the session."""
+    )
+    app_name: Optional[str] = Field(
+        default=None,
+        description="""The name of the app, used for local ADK agent run Runner and Session.""",
+    )
+
+
+class SessionInputDict(TypedDict, total=False):
+    """Input to initialize a session and run an agent, used for agent evaluation."""
+
+    user_id: Optional[str]
+    """The user id."""
+
+    state: Optional[dict[str, str]]
+    """The state of the session."""
+
+    app_name: Optional[str]
+    """The name of the app, used for local ADK agent run Runner and Session."""
+
+
+SessionInputOrDict = Union[SessionInput, SessionInputDict]
+
+
 class AgentConfig(_common.BaseModel):
     """Represents configuration for an Agent."""
 
@@ -487,35 +516,6 @@ class AgentInfoDict(TypedDict, total=False):
 
 
 AgentInfoOrDict = Union[AgentInfo, AgentInfoDict]
-
-
-class SessionInput(_common.BaseModel):
-    """Input to initialize a session and run an agent, used for agent evaluation."""
-
-    user_id: Optional[str] = Field(default=None, description="""The user id.""")
-    state: Optional[dict[str, str]] = Field(
-        default=None, description="""The state of the session."""
-    )
-    app_name: Optional[str] = Field(
-        default=None,
-        description="""The name of the app, used for local ADK agent run Runner and Session.""",
-    )
-
-
-class SessionInputDict(TypedDict, total=False):
-    """Input to initialize a session and run an agent, used for agent evaluation."""
-
-    user_id: Optional[str]
-    """The user id."""
-
-    state: Optional[dict[str, str]]
-    """The state of the session."""
-
-    app_name: Optional[str]
-    """The name of the app, used for local ADK agent run Runner and Session."""
-
-
-SessionInputOrDict = Union[SessionInput, SessionInputDict]
 
 
 class UserScenario(_common.BaseModel):

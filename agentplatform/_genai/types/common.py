@@ -2598,7 +2598,7 @@ class AgentRunConfig(_common.BaseModel):
 class AgentRunConfigDict(TypedDict, total=False):
     """Configuration for an Agent Run."""
 
-    session_input: Optional[evals_types.SessionInput]
+    session_input: Optional[evals_types.SessionInputDict]
     """The session input to get agent running results."""
 
     agent_engine: Optional[str]

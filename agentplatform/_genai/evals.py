@@ -43,6 +43,66 @@ except ImportError:
 logger = logging.getLogger("agentplatform_genai.evals")
 
 
+def _AgentRunConfig_from_vertex(
+    from_object: Union[dict[str, Any], object],
+    parent_object: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    to_object: dict[str, Any] = {}
+    if getv(from_object, ["sessionInput"]) is not None:
+        setv(
+            to_object,
+            ["session_input"],
+            _SessionInput_from_vertex(getv(from_object, ["sessionInput"]), to_object),
+        )
+
+    if getv(from_object, ["agentEngine"]) is not None:
+        setv(to_object, ["agent_engine"], getv(from_object, ["agentEngine"]))
+
+    if getv(from_object, ["userSimulatorConfig"]) is not None:
+        setv(
+            to_object,
+            ["user_simulator_config"],
+            getv(from_object, ["userSimulatorConfig"]),
+        )
+
+    if getv(from_object, ["geminiAgentConfig"]) is not None:
+        setv(
+            to_object, ["gemini_agent_config"], getv(from_object, ["geminiAgentConfig"])
+        )
+
+    return to_object
+
+
+def _AgentRunConfig_to_vertex(
+    from_object: Union[dict[str, Any], object],
+    parent_object: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    to_object: dict[str, Any] = {}
+    if getv(from_object, ["session_input"]) is not None:
+        setv(
+            to_object,
+            ["sessionInput"],
+            _SessionInput_to_vertex(getv(from_object, ["session_input"]), to_object),
+        )
+
+    if getv(from_object, ["agent_engine"]) is not None:
+        setv(to_object, ["agentEngine"], getv(from_object, ["agent_engine"]))
+
+    if getv(from_object, ["user_simulator_config"]) is not None:
+        setv(
+            to_object,
+            ["userSimulatorConfig"],
+            getv(from_object, ["user_simulator_config"]),
+        )
+
+    if getv(from_object, ["gemini_agent_config"]) is not None:
+        setv(
+            to_object, ["geminiAgentConfig"], getv(from_object, ["gemini_agent_config"])
+        )
+
+    return to_object
+
+
 def _CreateEvaluationExperimentParameters_to_vertex(
     from_object: Union[dict[str, Any], object],
     parent_object: Optional[dict[str, Any]] = None,
@@ -562,7 +622,13 @@ def _EvaluationRunInferenceConfig_from_vertex(
         setv(to_object, ["prompt_template"], getv(from_object, ["promptTemplate"]))
 
     if getv(from_object, ["agentRunConfig"]) is not None:
-        setv(to_object, ["agent_run_config"], getv(from_object, ["agentRunConfig"]))
+        setv(
+            to_object,
+            ["agent_run_config"],
+            _AgentRunConfig_from_vertex(
+                getv(from_object, ["agentRunConfig"]), to_object
+            ),
+        )
 
     if getv(from_object, ["agents"]) is not None:
         setv(to_object, ["agent_configs"], getv(from_object, ["agents"]))
@@ -585,7 +651,13 @@ def _EvaluationRunInferenceConfig_to_vertex(
         setv(to_object, ["promptTemplate"], getv(from_object, ["prompt_template"]))
 
     if getv(from_object, ["agent_run_config"]) is not None:
-        setv(to_object, ["agentRunConfig"], getv(from_object, ["agent_run_config"]))
+        setv(
+            to_object,
+            ["agentRunConfig"],
+            _AgentRunConfig_to_vertex(
+                getv(from_object, ["agent_run_config"]), to_object
+            ),
+        )
 
     if getv(from_object, ["agent_configs"]) is not None:
         setv(to_object, ["agents"], getv(from_object, ["agent_configs"]))
@@ -1139,6 +1211,34 @@ def _RubricBasedMetricSpec_to_vertex(
             ["rubricGenerationSpec"],
             getv(from_object, ["rubric_generation_spec"]),
         )
+
+    return to_object
+
+
+def _SessionInput_from_vertex(
+    from_object: Union[dict[str, Any], object],
+    parent_object: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    to_object: dict[str, Any] = {}
+    if getv(from_object, ["userId"]) is not None:
+        setv(to_object, ["user_id"], getv(from_object, ["userId"]))
+
+    if getv(from_object, ["sessionState"]) is not None:
+        setv(to_object, ["state"], getv(from_object, ["sessionState"]))
+
+    return to_object
+
+
+def _SessionInput_to_vertex(
+    from_object: Union[dict[str, Any], object],
+    parent_object: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    to_object: dict[str, Any] = {}
+    if getv(from_object, ["user_id"]) is not None:
+        setv(to_object, ["userId"], getv(from_object, ["user_id"]))
+
+    if getv(from_object, ["state"]) is not None:
+        setv(to_object, ["sessionState"], getv(from_object, ["state"]))
 
     return to_object
 
