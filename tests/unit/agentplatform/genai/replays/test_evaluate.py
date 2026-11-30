@@ -561,7 +561,7 @@ def test_evaluation_single_turn_agent_data(client):
     eval_dataset = types.EvaluationDataset(eval_cases=[eval_case])
 
     metrics = [
-        types.RubricMetric.FINAL_RESPONSE_QUALITY,
+        types.RubricMetric.FINAL_RESPONSE_QUALITY(version="v1"),
         types.RubricMetric.TOOL_USE_QUALITY,
         types.RubricMetric.HALLUCINATION,
         types.RubricMetric.SAFETY,

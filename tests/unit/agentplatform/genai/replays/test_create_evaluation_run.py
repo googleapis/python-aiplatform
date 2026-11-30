@@ -122,7 +122,7 @@ def test_create_eval_run_data_source_evaluation_set(client):
         dest=GCS_DEST,
         metrics=[
             GENERAL_QUALITY_METRIC,
-            types.RubricMetric.FINAL_RESPONSE_QUALITY,
+            types.RubricMetric.FINAL_RESPONSE_QUALITY(version="v1"),
             LLM_METRIC,
             EXACT_MATCH_COMPUTATION_BASED_METRIC,
             BLEU_COMPUTATION_BASED_METRIC,

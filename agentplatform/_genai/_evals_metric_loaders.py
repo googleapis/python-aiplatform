@@ -357,7 +357,7 @@ class PrebuiltMetricLoader:
 
     @property
     def FINAL_RESPONSE_QUALITY(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("FINAL_RESPONSE_QUALITY", version="v1")
+        return self.__getattr__("FINAL_RESPONSE_QUALITY")
 
     @property
     def HALLUCINATION(self) -> LazyLoadedPrebuiltMetric:
