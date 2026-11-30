@@ -691,6 +691,8 @@ class ServingProfileScope(_common.CaseInSensitiveEnum):
     """The scope for Interactions API."""
     RESPONSE_API = "RESPONSE_API"
     """The scope for Response API."""
+    VOICES_API = "VOICES_API"
+    """The scope for Voices API."""
 
 
 class EvaluationExperimentMergeStrategy(_common.CaseInSensitiveEnum):
@@ -9376,7 +9378,7 @@ class ReasoningEngineSpecBuildSpec(_common.BaseModel):
 
     service_account: Optional[str] = Field(
         default=None,
-        description="""Optional. The service account that Cloud Build uses to run the build. This field is only applicable when `worker_pool` is specified (i.e., for custom worker pools). If `worker_pool` is not specified, this field is ignored and the build runs using the Google-managed service agent. Format: `projects/{project}/serviceAccounts/{service_account}` or `{service_account}@{project}.iam.gserviceaccount.com`""",
+        description="""Optional. The service account that Cloud Build uses to run the build. This field is only applicable when `worker_pool` is specified (i.e., for private pools). If `worker_pool` is not specified, this field is ignored and the build runs using the Google-managed service agent. Format: `projects/{project}/serviceAccounts/{service_account}` or `{service_account}@{project}.iam.gserviceaccount.com`""",
     )
     worker_pool: Optional[str] = Field(
         default=None,
@@ -9388,7 +9390,7 @@ class ReasoningEngineSpecBuildSpecDict(TypedDict, total=False):
     """Specification for building container image."""
 
     service_account: Optional[str]
-    """Optional. The service account that Cloud Build uses to run the build. This field is only applicable when `worker_pool` is specified (i.e., for custom worker pools). If `worker_pool` is not specified, this field is ignored and the build runs using the Google-managed service agent. Format: `projects/{project}/serviceAccounts/{service_account}` or `{service_account}@{project}.iam.gserviceaccount.com`"""
+    """Optional. The service account that Cloud Build uses to run the build. This field is only applicable when `worker_pool` is specified (i.e., for private pools). If `worker_pool` is not specified, this field is ignored and the build runs using the Google-managed service agent. Format: `projects/{project}/serviceAccounts/{service_account}` or `{service_account}@{project}.iam.gserviceaccount.com`"""
 
     worker_pool: Optional[str]
     """Optional. Identifier. The resource name of the Cloud Build WorkerPool to use for the build. Format: `projects/{project}/locations/{location}/workerPools/{worker_pool}`"""
@@ -11280,32 +11282,26 @@ _CreateMemoryBankRequestParametersOrDict = Union[
 
 
 class ManagedSemanticMemoryConfigGenerationConfig(_common.BaseModel):
-    """The configuration for generating memories."""
+    """Represents configuration for LLMs calls."""
 
     model: Optional[str] = Field(
         default=None,
-        description="""The model used to generate memories.
-
-      Format:
-      `projects/{project}/locations/{location}/publishers/google/models/{model}`.""",
+        description="""Optional. The model used to generate memories. Format: `projects/{project}/locations/{location}/publishers/google/models/{model}`.""",
     )
     generation_trigger_config: Optional[MemoryGenerationTriggerConfig] = Field(
         default=None,
-        description="""The configuration for triggering memory generation.""",
+        description="""Optional. Specifies the default trigger configuration for generating memories using `IngestEvents`.""",
     )
 
 
 class ManagedSemanticMemoryConfigGenerationConfigDict(TypedDict, total=False):
-    """The configuration for generating memories."""
+    """Represents configuration for LLMs calls."""
 
     model: Optional[str]
-    """The model used to generate memories.
-
-      Format:
-      `projects/{project}/locations/{location}/publishers/google/models/{model}`."""
+    """Optional. The model used to generate memories. Format: `projects/{project}/locations/{location}/publishers/google/models/{model}`."""
 
     generation_trigger_config: Optional[MemoryGenerationTriggerConfigDict]
-    """The configuration for triggering memory generation."""
+    """Optional. Specifies the default trigger configuration for generating memories using `IngestEvents`."""
 
 
 ManagedSemanticMemoryConfigGenerationConfigOrDict = Union[
@@ -11314,51 +11310,20 @@ ManagedSemanticMemoryConfigGenerationConfigOrDict = Union[
 ]
 
 
-class ManagedSemanticMemoryConfigSimilaritySearchConfig(_common.BaseModel):
-    """The configuration for similarity search."""
-
-    embedding_model: Optional[str] = Field(
-        default=None,
-        description="""The model used to generate embeddings to look up similar memories.
-      Format:
-      `projects/{project}/locations/{location}/publishers/google/models/{model}`.""",
-    )
-
-
-class ManagedSemanticMemoryConfigSimilaritySearchConfigDict(TypedDict, total=False):
-    """The configuration for similarity search."""
-
-    embedding_model: Optional[str]
-    """The model used to generate embeddings to look up similar memories.
-      Format:
-      `projects/{project}/locations/{location}/publishers/google/models/{model}`."""
-
-
-ManagedSemanticMemoryConfigSimilaritySearchConfigOrDict = Union[
-    ManagedSemanticMemoryConfigSimilaritySearchConfig,
-    ManagedSemanticMemoryConfigSimilaritySearchConfigDict,
-]
-
-
 class ManagedSemanticMemoryConfigTtlConfigGranularTtlConfig(_common.BaseModel):
     """The configuration for granular TTL."""
 
     create_ttl: Optional[str] = Field(
         default=None,
-        description="""Optional. The TTL duration for memories uploaded via
-      CreateMemory.""",
+        description="""Optional. The TTL duration for memories uploaded via CreateMemory.""",
     )
     generate_created_ttl: Optional[str] = Field(
         default=None,
-        description="""Optional. The TTL duration for memories generated via
-      GenerateMemories.""",
+        description="""Optional. The TTL duration for memories newly generated via GenerateMemories (GenerateMemoriesResponse.GeneratedMemory.Action.CREATED).""",
     )
     generate_updated_ttl: Optional[str] = Field(
         default=None,
-        description="""Optional. The TTL duration for memories updated via
-      GenerateMemories (GenerateMemoriesResponse.GeneratedMemory.Action.UPDATED).
-      In the case of an UPDATE action, the `expire_time` of the existing memory
-      will be updated to the new value (now + TTL).""",
+        description="""Optional. The TTL duration for memories updated via GenerateMemories (GenerateMemoriesResponse.GeneratedMemory.Action.UPDATED). In the case of an UPDATE action, the `expire_time` of the existing memory will be updated to the new value (now + TTL).""",
     )
 
 
@@ -11366,18 +11331,13 @@ class ManagedSemanticMemoryConfigTtlConfigGranularTtlConfigDict(TypedDict, total
     """The configuration for granular TTL."""
 
     create_ttl: Optional[str]
-    """Optional. The TTL duration for memories uploaded via
-      CreateMemory."""
+    """Optional. The TTL duration for memories uploaded via CreateMemory."""
 
     generate_created_ttl: Optional[str]
-    """Optional. The TTL duration for memories generated via
-      GenerateMemories."""
+    """Optional. The TTL duration for memories newly generated via GenerateMemories (GenerateMemoriesResponse.GeneratedMemory.Action.CREATED)."""
 
     generate_updated_ttl: Optional[str]
-    """Optional. The TTL duration for memories updated via
-      GenerateMemories (GenerateMemoriesResponse.GeneratedMemory.Action.UPDATED).
-      In the case of an UPDATE action, the `expire_time` of the existing memory
-      will be updated to the new value (now + TTL)."""
+    """Optional. The TTL duration for memories updated via GenerateMemories (GenerateMemoriesResponse.GeneratedMemory.Action.UPDATED). In the case of an UPDATE action, the `expire_time` of the existing memory will be updated to the new value (now + TTL)."""
 
 
 ManagedSemanticMemoryConfigTtlConfigGranularTtlConfigOrDict = Union[
@@ -11391,14 +11351,17 @@ class ManagedSemanticMemoryConfigTtlConfig(_common.BaseModel):
 
     default_ttl: Optional[str] = Field(
         default=None,
-        description="""The default TTL for memories in the Memory Bank. If not set, TTL will not be applied automatically. The TTL can be explicitly set by modifying the `expire_time` of each Memory resource.""",
+        description="""Optional. The default TTL duration of the memories in the Memory Bank. This applies to all operations that create or update a memory.""",
     )
     granular_ttl_config: Optional[
         ManagedSemanticMemoryConfigTtlConfigGranularTtlConfig
-    ] = Field(default=None, description="""The granular TTL config for memories.""")
+    ] = Field(
+        default=None,
+        description="""Optional. The granular TTL configuration of the memories in the Memory Bank.""",
+    )
     memory_revision_default_ttl: Optional[str] = Field(
         default=None,
-        description="""The default TTL for memory revisions in the Memory Bank. If not set, TTL will not be applied automatically. The TTL can be explicitly set by modifying the `expire_time` of each Memory resource.""",
+        description="""Optional. The default TTL duration of the memory revisions in the Memory Bank. This applies to all operations that create a memory revision. If not set, a default TTL of 365 days will be used.""",
     )
 
 
@@ -11406,15 +11369,15 @@ class ManagedSemanticMemoryConfigTtlConfigDict(TypedDict, total=False):
     """The configuration for automatic TTL ('time-to-live') of the memories."""
 
     default_ttl: Optional[str]
-    """The default TTL for memories in the Memory Bank. If not set, TTL will not be applied automatically. The TTL can be explicitly set by modifying the `expire_time` of each Memory resource."""
+    """Optional. The default TTL duration of the memories in the Memory Bank. This applies to all operations that create or update a memory."""
 
     granular_ttl_config: Optional[
         ManagedSemanticMemoryConfigTtlConfigGranularTtlConfigDict
     ]
-    """The granular TTL config for memories."""
+    """Optional. The granular TTL configuration of the memories in the Memory Bank."""
 
     memory_revision_default_ttl: Optional[str]
-    """The default TTL for memory revisions in the Memory Bank. If not set, TTL will not be applied automatically. The TTL can be explicitly set by modifying the `expire_time` of each Memory resource."""
+    """Optional. The default TTL duration of the memory revisions in the Memory Bank. This applies to all operations that create a memory revision. If not set, a default TTL of 365 days will be used."""
 
 
 ManagedSemanticMemoryConfigTtlConfigOrDict = Union[
@@ -11422,39 +11385,56 @@ ManagedSemanticMemoryConfigTtlConfigOrDict = Union[
 ]
 
 
+class ManagedSemanticMemoryConfigSimilaritySearchConfig(_common.BaseModel):
+    """Represents configuration for similarity search."""
+
+    embedding_model: Optional[str] = Field(
+        default=None,
+        description="""Required. The model used to generate embeddings to look up similar memories. Format: `projects/{project}/locations/{location}/publishers/google/models/{model}`.""",
+    )
+
+
+class ManagedSemanticMemoryConfigSimilaritySearchConfigDict(TypedDict, total=False):
+    """Represents configuration for similarity search."""
+
+    embedding_model: Optional[str]
+    """Required. The model used to generate embeddings to look up similar memories. Format: `projects/{project}/locations/{location}/publishers/google/models/{model}`."""
+
+
+ManagedSemanticMemoryConfigSimilaritySearchConfigOrDict = Union[
+    ManagedSemanticMemoryConfigSimilaritySearchConfig,
+    ManagedSemanticMemoryConfigSimilaritySearchConfigDict,
+]
+
+
 class ManagedSemanticMemoryConfig(_common.BaseModel):
     """The configuration for managed semantic memory."""
 
     generation_config: Optional[ManagedSemanticMemoryConfigGenerationConfig] = Field(
-        default=None, description="""Represents configuration for LLMs calls."""
+        default=None,
+        description="""Optional. Represents configuration for LLMs calls.""",
     )
     ttl_config: Optional[ManagedSemanticMemoryConfigTtlConfig] = Field(
         default=None,
-        description="""Configuration for automatic TTL ('time-to-live') of the memories in
-      the Memory Bank. If not set, TTL will not be applied automatically. The
-      TTL can be explicitly set by modifying the `expire_time` of each Memory
-      resource.""",
+        description="""Optional. Configuration for automatic TTL ("time-to-live") of the memories in the Memory Bank. If not set, TTL will not be applied automatically. The TTL can be explicitly set by modifying the `expire_time` of each Memory resource.""",
     )
     disable_memory_revisions: Optional[bool] = Field(
         default=None,
-        description="""If true, no memory revisions will be created for any requests to
-      Memory Bank.""",
+        description="""If true, no memory revisions will be created for any requests to Memory Bank.""",
     )
     similarity_search_config: Optional[
         ManagedSemanticMemoryConfigSimilaritySearchConfig
     ] = Field(
         default=None,
-        description="""Configuration for how to perform similarity search on memories.""",
+        description="""Optional. Configuration for how to perform similarity search on memories. If not set, Memory Bank will use the default embedding model `text-embedding-005`.""",
     )
     unstructured_memory_configs: Optional[list[MemoryBankCustomizationConfig]] = Field(
         default=None,
-        description="""Configuration for how to customize Memory Bank behavior for a
-      particular scope for unstructured memories.""",
+        description="""Optional. Configuration for how to customize Memory Bank behavior for a particular scope for unstructured memories.""",
     )
     structured_memory_configs: Optional[list[StructuredMemoryConfig]] = Field(
         default=None,
-        description="""Configuration for organizing structured memories for a particular
-      scope.""",
+        description="""Optional. Configuration for organizing structured memories for a particular scope.""",
     )
 
 
@@ -11462,30 +11442,24 @@ class ManagedSemanticMemoryConfigDict(TypedDict, total=False):
     """The configuration for managed semantic memory."""
 
     generation_config: Optional[ManagedSemanticMemoryConfigGenerationConfigDict]
-    """Represents configuration for LLMs calls."""
+    """Optional. Represents configuration for LLMs calls."""
 
     ttl_config: Optional[ManagedSemanticMemoryConfigTtlConfigDict]
-    """Configuration for automatic TTL ('time-to-live') of the memories in
-      the Memory Bank. If not set, TTL will not be applied automatically. The
-      TTL can be explicitly set by modifying the `expire_time` of each Memory
-      resource."""
+    """Optional. Configuration for automatic TTL ("time-to-live") of the memories in the Memory Bank. If not set, TTL will not be applied automatically. The TTL can be explicitly set by modifying the `expire_time` of each Memory resource."""
 
     disable_memory_revisions: Optional[bool]
-    """If true, no memory revisions will be created for any requests to
-      Memory Bank."""
+    """If true, no memory revisions will be created for any requests to Memory Bank."""
 
     similarity_search_config: Optional[
         ManagedSemanticMemoryConfigSimilaritySearchConfigDict
     ]
-    """Configuration for how to perform similarity search on memories."""
+    """Optional. Configuration for how to perform similarity search on memories. If not set, Memory Bank will use the default embedding model `text-embedding-005`."""
 
     unstructured_memory_configs: Optional[list[MemoryBankCustomizationConfigDict]]
-    """Configuration for how to customize Memory Bank behavior for a
-      particular scope for unstructured memories."""
+    """Optional. Configuration for how to customize Memory Bank behavior for a particular scope for unstructured memories."""
 
     structured_memory_configs: Optional[list[StructuredMemoryConfigDict]]
-    """Configuration for organizing structured memories for a particular
-      scope."""
+    """Optional. Configuration for organizing structured memories for a particular scope."""
 
 
 ManagedSemanticMemoryConfigOrDict = Union[
@@ -11498,28 +11472,33 @@ class MemoryBank(_common.BaseModel):
 
     name: Optional[str] = Field(
         default=None,
-        description="""Required. Represents the ID of the schema. Must be 1-63 characters, start with a lowercase letter, and consist of lowercase letters, numbers, and hyphens.""",
+        description="""Identifier. The resource name of the Memory Bank. Format: `projects/{project}/locations/{location}/memoryBanks/{memory_bank}`""",
     )
     managed_semantic_memory_config: Optional[ManagedSemanticMemoryConfig] = Field(
         default=None,
-        description="""Represents the configuration for managed memories in Memory Bank. If not set, then the default configuration will be used.""",
+        description="""Optional. The configuration for managed memories in Memory Bank. If not set, then the default configuration will be used.""",
     )
     display_name: Optional[str] = Field(
-        default=None, description="""Represents the display name of the Memory Bank."""
+        default=None, description="""Optional. The display name of the Memory Bank."""
     )
     description: Optional[str] = Field(
-        default=None, description="""Represents the description of the Memory Bank."""
+        default=None, description="""Optional. The description of the Memory Bank."""
     )
     create_time: Optional[datetime.datetime] = Field(
-        default=None, description="""Timestamp when this Memory Bank was created."""
+        default=None,
+        description="""Output only. The timestamp when this Memory Bank was created.""",
     )
     update_time: Optional[datetime.datetime] = Field(
         default=None,
-        description="""Timestamp when this Memory Bank was most recently updated.""",
+        description="""Output only. The timestamp when this Memory Bank was most recently updated.""",
     )
     encryption_spec: Optional[genai_types.EncryptionSpec] = Field(
         default=None,
-        description="""Customer-managed encryption key spec for a Memory Bank. If set, this Memory Bank and all sub-resources of this Memory Bank will be secured by this key.""",
+        description="""Optional. Customer-managed encryption key spec for a MemoryBank. If set, this MemoryBank and all sub-resources of this MemoryBank will be secured by this key.""",
+    )
+    labels: Optional[dict[str, str]] = Field(
+        default=None,
+        description="""Optional. Labels for the Memory Bank. These labels are not propagated to billing usage records.""",
     )
 
 
@@ -11527,25 +11506,28 @@ class MemoryBankDict(TypedDict, total=False):
     """A memory bank."""
 
     name: Optional[str]
-    """Required. Represents the ID of the schema. Must be 1-63 characters, start with a lowercase letter, and consist of lowercase letters, numbers, and hyphens."""
+    """Identifier. The resource name of the Memory Bank. Format: `projects/{project}/locations/{location}/memoryBanks/{memory_bank}`"""
 
     managed_semantic_memory_config: Optional[ManagedSemanticMemoryConfigDict]
-    """Represents the configuration for managed memories in Memory Bank. If not set, then the default configuration will be used."""
+    """Optional. The configuration for managed memories in Memory Bank. If not set, then the default configuration will be used."""
 
     display_name: Optional[str]
-    """Represents the display name of the Memory Bank."""
+    """Optional. The display name of the Memory Bank."""
 
     description: Optional[str]
-    """Represents the description of the Memory Bank."""
+    """Optional. The description of the Memory Bank."""
 
     create_time: Optional[datetime.datetime]
-    """Timestamp when this Memory Bank was created."""
+    """Output only. The timestamp when this Memory Bank was created."""
 
     update_time: Optional[datetime.datetime]
-    """Timestamp when this Memory Bank was most recently updated."""
+    """Output only. The timestamp when this Memory Bank was most recently updated."""
 
     encryption_spec: Optional[genai_types.EncryptionSpecDict]
-    """Customer-managed encryption key spec for a Memory Bank. If set, this Memory Bank and all sub-resources of this Memory Bank will be secured by this key."""
+    """Optional. Customer-managed encryption key spec for a MemoryBank. If set, this MemoryBank and all sub-resources of this MemoryBank will be secured by this key."""
+
+    labels: Optional[dict[str, str]]
+    """Optional. Labels for the Memory Bank. These labels are not propagated to billing usage records."""
 
 
 MemoryBankOrDict = Union[MemoryBank, MemoryBankDict]
@@ -33215,6 +33197,10 @@ class ListMemoryBanksResponse(_common.BaseModel):
     memory_banks: Optional[list[MemoryBank]] = Field(
         default=None, description="""The list of Memory Banks."""
     )
+    next_page_token: Optional[str] = Field(
+        default=None,
+        description="""A token, which can be sent as `page_token` to retrieve the next page. If this field is omitted, there are no subsequent pages.""",
+    )
 
 
 class ListMemoryBanksResponseDict(TypedDict, total=False):
@@ -33222,6 +33208,9 @@ class ListMemoryBanksResponseDict(TypedDict, total=False):
 
     memory_banks: Optional[list[MemoryBankDict]]
     """The list of Memory Banks."""
+
+    next_page_token: Optional[str]
+    """A token, which can be sent as `page_token` to retrieve the next page. If this field is omitted, there are no subsequent pages."""
 
 
 ListMemoryBanksResponseOrDict = Union[
