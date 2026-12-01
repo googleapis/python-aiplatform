@@ -179,6 +179,8 @@ _SUPPORTED_AGENT_FRAMEWORKS = frozenset(
         "llama-index",
         "custom",
         "a2a",
+        "claude-sdk",
+        "openai-sdk",
     ]
 )
 _DEFAULT_ASYNC_METHOD_NAME = "async_query"

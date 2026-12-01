@@ -1000,6 +1000,35 @@ class TestRuntimeHelpers:
             {"name": key, "value": value} for key, value in expected_env_vars.items()
         ]
 
+    @pytest.mark.parametrize("agent_framework", ["claude-sdk", "openai-sdk"])
+    def test_supported_third_party_sdk_agent_frameworks(
+        self, agent_framework: str
+    ):
+        assert (
+            _runtimes_utils._get_agent_framework(
+                agent_framework=agent_framework, agent=self.test_agent
+            )
+            == agent_framework
+        )
+        assert (
+            _genai_types.AgentRuntimeConfig(
+                agent_framework=agent_framework
+            ).agent_framework
+            == agent_framework
+        )
+        assert (
+            _genai_types.CreateRuntimeConfig(
+                agent_framework=agent_framework
+            ).agent_framework
+            == agent_framework
+        )
+        assert (
+            _genai_types.UpdateRuntimeConfig(
+                agent_framework=agent_framework
+            ).agent_framework
+            == agent_framework
+        )
+
     @mock.patch.object(_runtimes_utils, "_prepare")
     def test_create_runtime_config_full(self, mock_prepare):
         config = self.client.runtimes._create_config(

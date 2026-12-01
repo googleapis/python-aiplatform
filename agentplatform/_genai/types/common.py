@@ -10046,13 +10046,22 @@ class CreateRuntimeConfig(_common.BaseModel):
       """,
     )
     agent_framework: Optional[
-        Literal["google-adk", "langchain", "langgraph", "ag2", "llama-index", "custom"]
+        Literal[
+            "google-adk",
+            "langchain",
+            "langgraph",
+            "ag2",
+            "llama-index",
+            "custom",
+            "claude-sdk",
+            "openai-sdk",
+        ]
     ] = Field(
         default=None,
         description="""The agent framework to be used for the Agent Runtime.
       The OSS agent framework used to develop the agent.
       Currently supported values: "google-adk", "langchain", "langgraph",
-      "ag2", "llama-index", "custom".
+      "ag2", "llama-index", "custom", "claude-sdk", "openai-sdk".
       If not specified:
       - If `agent` is specified, the agent framework will be auto-detected.
       - If `source_packages` is specified, the agent framework will
@@ -10199,12 +10208,21 @@ class CreateRuntimeConfigDict(TypedDict, total=False):
       """
 
     agent_framework: Optional[
-        Literal["google-adk", "langchain", "langgraph", "ag2", "llama-index", "custom"]
+        Literal[
+            "google-adk",
+            "langchain",
+            "langgraph",
+            "ag2",
+            "llama-index",
+            "custom",
+            "claude-sdk",
+            "openai-sdk",
+        ]
     ]
     """The agent framework to be used for the Agent Runtime.
       The OSS agent framework used to develop the agent.
       Currently supported values: "google-adk", "langchain", "langgraph",
-      "ag2", "llama-index", "custom".
+      "ag2", "llama-index", "custom", "claude-sdk", "openai-sdk".
       If not specified:
       - If `agent` is specified, the agent framework will be auto-detected.
       - If `source_packages` is specified, the agent framework will
@@ -10724,13 +10742,22 @@ class UpdateRuntimeConfig(_common.BaseModel):
       """,
     )
     agent_framework: Optional[
-        Literal["google-adk", "langchain", "langgraph", "ag2", "llama-index", "custom"]
+        Literal[
+            "google-adk",
+            "langchain",
+            "langgraph",
+            "ag2",
+            "llama-index",
+            "custom",
+            "claude-sdk",
+            "openai-sdk",
+        ]
     ] = Field(
         default=None,
         description="""The agent framework to be used for the Agent Runtime.
       The OSS agent framework used to develop the agent.
       Currently supported values: "google-adk", "langchain", "langgraph",
-      "ag2", "llama-index", "custom".
+      "ag2", "llama-index", "custom", "claude-sdk", "openai-sdk".
       If not specified:
       - If `agent` is specified, the agent framework will be auto-detected.
       - If `source_packages` is specified, the agent framework will
@@ -10886,12 +10913,21 @@ class UpdateRuntimeConfigDict(TypedDict, total=False):
       """
 
     agent_framework: Optional[
-        Literal["google-adk", "langchain", "langgraph", "ag2", "llama-index", "custom"]
+        Literal[
+            "google-adk",
+            "langchain",
+            "langgraph",
+            "ag2",
+            "llama-index",
+            "custom",
+            "claude-sdk",
+            "openai-sdk",
+        ]
     ]
     """The agent framework to be used for the Agent Runtime.
       The OSS agent framework used to develop the agent.
       Currently supported values: "google-adk", "langchain", "langgraph",
-      "ag2", "llama-index", "custom".
+      "ag2", "llama-index", "custom", "claude-sdk", "openai-sdk".
       If not specified:
       - If `agent` is specified, the agent framework will be auto-detected.
       - If `source_packages` is specified, the agent framework will
@@ -33825,13 +33861,22 @@ class AgentRuntimeConfig(_common.BaseModel):
       """,
     )
     agent_framework: Optional[
-        Literal["google-adk", "langchain", "langgraph", "ag2", "llama-index", "custom"]
+        Literal[
+            "google-adk",
+            "langchain",
+            "langgraph",
+            "ag2",
+            "llama-index",
+            "custom",
+            "claude-sdk",
+            "openai-sdk",
+        ]
     ] = Field(
         default=None,
         description="""The agent framework to be used for the Agent Runtime.
       The OSS agent framework used to develop the agent.
       Currently supported values: "google-adk", "langchain", "langgraph",
-      "ag2", "llama-index", "custom".
+      "ag2", "llama-index", "custom", "claude-sdk", "openai-sdk".
       If not specified:
       - If `agent` is specified, the agent framework will be auto-detected.
       - If `source_packages` is specified, the agent framework will
@@ -34072,12 +34117,21 @@ class AgentRuntimeConfigDict(TypedDict, total=False):
       """
 
     agent_framework: Optional[
-        Literal["google-adk", "langchain", "langgraph", "ag2", "llama-index", "custom"]
+        Literal[
+            "google-adk",
+            "langchain",
+            "langgraph",
+            "ag2",
+            "llama-index",
+            "custom",
+            "claude-sdk",
+            "openai-sdk",
+        ]
     ]
     """The agent framework to be used for the Agent Runtime.
       The OSS agent framework used to develop the agent.
       Currently supported values: "google-adk", "langchain", "langgraph",
-      "ag2", "llama-index", "custom".
+      "ag2", "llama-index", "custom", "claude-sdk", "openai-sdk".
       If not specified:
       - If `agent` is specified, the agent framework will be auto-detected.
       - If `source_packages` is specified, the agent framework will
