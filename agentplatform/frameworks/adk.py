@@ -16,6 +16,7 @@
 import asyncio
 from collections.abc import Awaitable
 import enum
+import logging
 import os
 import threading
 from typing import (
@@ -292,13 +293,22 @@ class _StreamingRunResponse:
         return result
 
 
-def _warn(msg: str):
-    if not hasattr(_warn, "_LOGGER"):
+def _get_logger():
+    """Returns the SDK logger when available, or a stdlib logger."""
+    # pylint: disable=g-import-not-at-top
+    try:
         from google.cloud.aiplatform import base
 
-        _warn._LOGGER = base.Logger(
-            __name__
-        )  # pyright: ignore[reportFunctionMemberAccess]
+        return base.Logger(__name__)
+    except ImportError:
+        return logging.getLogger(__name__)
+
+
+def _warn(msg: str):
+    # pylint: disable=protected-access
+    if not hasattr(_warn, "_LOGGER"):
+        logger = _get_logger()
+        _warn._LOGGER = logger  # pyright: ignore[reportFunctionMemberAccess]
 
     _warn._LOGGER.warning(msg)  # pyright: ignore[reportFunctionMemberAccess]
 
@@ -645,7 +655,11 @@ def _warn_if_telemetry_api_disabled():
 
 def _get_user_agent() -> str:
     """Returns the User-Agent to send on OTLP exports."""
-    from google.cloud.aiplatform import version as aip_version
+    # pylint: disable=g-import-not-at-top
+    try:
+        from google.cloud.aiplatform import version as aip_version
+    except ImportError:
+        from agentplatform import version as aip_version
 
     user_agent = f"Vertex-Agent-Engine/{aip_version.__version__}"
     try:
@@ -1039,10 +1053,7 @@ class AdkApp:
                         artifact=version_data.data,
                     )
                     if saved_version != version_data.version:
-                        from google.cloud.aiplatform import base
-
-                        _LOGGER = base.Logger(__name__)
-                        _LOGGER.debug(
+                        _get_logger().debug(
                             "Artifact '%s' saved at version %s instead of %s",
                             artifact.file_name,
                             saved_version,

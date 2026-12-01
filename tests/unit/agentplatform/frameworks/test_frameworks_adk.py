@@ -13,8 +13,10 @@
 # limitations under the License.
 #
 import base64
+import contextlib
 import importlib
 import json
+import logging
 import os
 import re
 import sys
@@ -37,6 +39,9 @@ from google.cloud.aiplatform_v1 import types as aip_types
 from google.cloud.aiplatform_v1.services import reasoning_engine_service
 from agentplatform._genai import runtimes
 from agentplatform._genai import _runtimes_utils
+from agentplatform import (
+    version as agentplatform_version,
+)
 from agentplatform.frameworks import (
     adk as adk_template,
 )
@@ -47,7 +52,6 @@ import requests
 from google.adk.events.event import Event
 from google.adk.plugins.base_plugin import BasePlugin
 from google.adk.sessions.base_session_service import BaseSessionService
-
 
 try:
     from google.adk.agents import llm_agent
@@ -417,6 +421,32 @@ class _SessionStateCapturingPlugin(BasePlugin):
             role="model",
             parts=[types.Part(text="Sweden")],
         )
+
+
+@contextlib.contextmanager
+def _mask_missing_aiplatform():
+    """Simulates standalone google-cloud-agentplatform without aiplatform."""
+    # pylint: disable=protected-access
+    aiplatform_pkg = aiplatform.__name__
+    missing_modules = {
+        aiplatform_pkg: None,
+        f"{aiplatform_pkg}.base": None,
+        f"{aiplatform_pkg}.utils": None,
+        f"{aiplatform_pkg}.utils.resource_manager_utils": None,
+        f"{aiplatform_pkg}.version": None,
+    }
+    sentinel = object()
+    saved_logger = getattr(adk_template._warn, "_LOGGER", sentinel)
+    if saved_logger is not sentinel:
+        delattr(adk_template._warn, "_LOGGER")
+    try:
+        with mock.patch.dict(sys.modules, missing_modules):
+            yield
+    finally:
+        if hasattr(adk_template._warn, "_LOGGER"):
+            delattr(adk_template._warn, "_LOGGER")
+        if saved_logger is not sentinel:
+            adk_template._warn._LOGGER = saved_logger
 
 
 @pytest.mark.usefixtures("google_auth_mock")
@@ -1768,19 +1798,169 @@ class TestAdkApp:
         assert app._get_project_id(_TEST_PROJECT_NUMBER) == _TEST_PROJECT_NUMBER
         get_project_id_mock.assert_called_once_with(_TEST_PROJECT_NUMBER)
 
-    def test_project_id_fails_open_when_lookup_module_is_missing(self):
-        """b/579673015: google-cloud-aiplatform is not installed.
-
-        The failed import used to leave `exceptions` unbound, so the except
-        clause itself raised UnboundLocalError and set_up() failed.
-        """
+    def test_project_id_fails_open_when_lookup_module_is_missing(self, caplog):
+        """Fails open when google-cloud-aiplatform is not installed."""
+        # pylint: disable=protected-access
         app = adk_template.AdkApp(agent=_TEST_AGENT)
-        with mock.patch.dict(
-            sys.modules, {"google.cloud.aiplatform.aiplatform.utils": None}
-        ):
-            assert (
-                app._get_project_id(_TEST_PROJECT_NUMBER) == _TEST_PROJECT_NUMBER
+        with _mask_missing_aiplatform():
+            with caplog.at_level(logging.WARNING, logger=adk_template.__name__):
+                project_id = app._get_project_id(_TEST_PROJECT_NUMBER)
+                assert project_id == _TEST_PROJECT_NUMBER
+        expected_msg = "Failed to convert project number to project ID"
+        assert expected_msg in caplog.text
+
+    def test_warn_falls_back_when_aiplatform_is_missing(self, caplog):
+        """Verifies _warn falls back to stdlib logging without aiplatform."""
+        # pylint: disable=protected-access
+        with _mask_missing_aiplatform():
+            with caplog.at_level(logging.WARNING, logger=adk_template.__name__):
+                adk_template._warn("standalone warning")
+                assert adk_template._warn._LOGGER is logging.getLogger(
+                    adk_template.__name__
+                )
+        assert "standalone warning" in caplog.text
+
+    @pytest.mark.parametrize("mask_log_exporter", [False, True])
+    def test_set_up_with_telemetry_when_aiplatform_is_missing(
+        self, caplog, mask_log_exporter: bool
+    ):
+        """Verifies cold-start set_up() with telemetry and no aiplatform."""
+        # pylint: disable=g-import-not-at-top,protected-access
+        import opentelemetry._logs
+        import opentelemetry.sdk.trace
+        import opentelemetry.trace
+
+        tracer_provider = opentelemetry.trace.get_tracer_provider()
+        original_span_processor = getattr(
+            tracer_provider, "_active_span_processor", None
+        )
+        if original_span_processor is not None:
+            tracer_provider._active_span_processor = (
+                opentelemetry.sdk.trace.SynchronousMultiSpanProcessor()
             )
+        original_logger_provider = getattr(
+            opentelemetry._logs, "_LOGGER_PROVIDER", None
+        )
+        try:
+            with contextlib.ExitStack() as stack:
+                if mask_log_exporter:
+                    stack.enter_context(
+                        mock.patch.dict(
+                            sys.modules,
+                            {
+                                "opentelemetry.exporter.otlp.proto.http"
+                                "._log_exporter": None
+                            },
+                        )
+                    )
+                try:
+                    log_exporter_mod = importlib.import_module(
+                        "opentelemetry.exporter.otlp.proto.http._log_exporter"
+                    )
+                except ImportError:
+                    log_exporter_mod = None
+                stack.enter_context(_mask_missing_aiplatform())
+                stack.enter_context(
+                    mock.patch.dict(
+                        os.environ,
+                        {
+                            "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT_NUMBER,
+                            GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY: "true",
+                        },
+                    )
+                )
+                stack.enter_context(
+                    mock.patch.object(
+                        adk_template,
+                        "_use_client_cert_effective",
+                        return_value=False,
+                    )
+                )
+                stack.enter_context(
+                    mock.patch.object(
+                        adk_template.requests_auth,
+                        "AuthorizedSession",
+                    )
+                )
+                mock_span_exporter = stack.enter_context(
+                    mock.patch(
+                        "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+                        ".OTLPSpanExporter"
+                    )
+                )
+                mock_log_exporter = None
+                if log_exporter_mod is not None:
+                    mock_log_exporter = stack.enter_context(
+                        mock.patch.object(log_exporter_mod, "OTLPLogExporter")
+                    )
+                stack.enter_context(
+                    caplog.at_level(
+                        logging.WARNING,
+                        logger=adk_template.__name__,
+                    )
+                )
+
+                expected_prefix = (
+                    f"Vertex-Agent-Engine/{agentplatform_version.__version__}"
+                )
+                user_agent = adk_template._get_user_agent()
+                assert user_agent.startswith(expected_prefix)
+                app = adk_template.AdkApp(
+                    agent=_TEST_AGENT,
+                    enable_tracing=True,
+                )
+                app.set_up()
+
+            assert app._tmpl_attrs.get("runner") is not None
+            expected_msg = "Failed to convert project number to project ID"
+            assert expected_msg in caplog.text
+            mock_span_exporter.assert_called_once()
+            assert mock_span_exporter.call_args.kwargs["headers"][
+                "User-Agent"
+            ].startswith(expected_prefix)
+            if mock_log_exporter is not None:
+                mock_log_exporter.assert_called_once()
+                assert mock_log_exporter.call_args.kwargs["headers"][
+                    "User-Agent"
+                ].startswith(expected_prefix)
+        finally:
+            opentelemetry.trace._TRACER_PROVIDER = None
+            if original_span_processor is not None:
+                tracer_provider._active_span_processor = original_span_processor
+            opentelemetry._logs._LOGGER_PROVIDER = original_logger_provider
+
+    @pytest.mark.asyncio
+    async def test_save_artifacts_when_aiplatform_is_missing(self, caplog):
+        """Verifies _save_artifacts falls back when aiplatform is absent."""
+        # pylint: disable=protected-access
+        app = adk_template.AdkApp(agent=_TEST_AGENT, app_name="test-app")
+        artifact_service = mock.AsyncMock()
+        artifact_service.save_artifact.return_value = 2
+        part = types.Part(text="hello")
+        request = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "note.txt",
+                    "versions": [
+                        {
+                            "version": 1,
+                            "data": part,
+                        }
+                    ],
+                }
+            ],
+        )
+        with _mask_missing_aiplatform():
+            with caplog.at_level(logging.DEBUG, logger=adk_template.__name__):
+                await app._save_artifacts(
+                    "session-1",
+                    artifact_service,
+                    request,
+                )
+        artifact_service.save_artifact.assert_awaited_once()
+        expected_debug = "Artifact 'note.txt' saved at version 2 instead of 1"
+        assert expected_debug in caplog.text
 
     @pytest.mark.usefixtures("caplog")
     def test_enable_tracing(
