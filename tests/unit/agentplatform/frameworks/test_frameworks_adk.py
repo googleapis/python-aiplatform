@@ -1435,6 +1435,72 @@ class TestAdkApp:
         assert set(keys_after) == {"test2.txt"}
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_async_artifact_version_normalization(self):
+        """Verifies whole-number float artifact versions are cast to int."""
+        app = adk_template.AdkApp(agent=_TEST_AGENT)
+        session = await app.async_create_session(user_id=_TEST_USER_ID)
+        session_id = session["id"]
+
+        v0 = await app.async_save_artifact(
+            user_id=_TEST_USER_ID,
+            filename="report.txt",
+            artifact=types.Part(text="version zero"),
+            session_id=session_id,
+        )
+        v1 = await app.async_save_artifact(
+            user_id=_TEST_USER_ID,
+            filename="report.txt",
+            artifact=types.Part(text="version one"),
+            session_id=session_id,
+        )
+        assert (v0, v1) == (0, 1)
+
+        # Protobuf Struct deserializes numbers as floats (e.g. 0.0, 1.0).
+        loaded_v0 = await app.async_load_artifact(
+            user_id=_TEST_USER_ID,
+            filename="report.txt",
+            session_id=session_id,
+            version=0.0,
+        )
+        assert loaded_v0 is not None
+        assert loaded_v0.text == "version zero"
+
+        loaded_v1 = await app.async_load_artifact(
+            user_id=_TEST_USER_ID,
+            filename="report.txt",
+            session_id=session_id,
+            version=1.0,
+        )
+        assert loaded_v1 is not None
+        assert loaded_v1.text == "version one"
+
+        art_ver = await app.async_get_artifact_version(
+            user_id=_TEST_USER_ID,
+            filename="report.txt",
+            session_id=session_id,
+            version=0.0,
+        )
+        assert art_ver is not None
+        assert art_ver.version == 0
+
+        for invalid_version in (0.5, float("nan"), float("inf"), True, "0"):
+            with pytest.raises(ValueError, match="whole number"):
+                await app.async_load_artifact(
+                    user_id=_TEST_USER_ID,
+                    filename="report.txt",
+                    session_id=session_id,
+                    version=invalid_version,
+                )
+            with pytest.raises(ValueError, match="whole number"):
+                await app.async_get_artifact_version(
+                    user_id=_TEST_USER_ID,
+                    filename="report.txt",
+                    session_id=session_id,
+                    version=invalid_version,
+                )
+
+    @pytest.mark.asyncio
     async def test_async_artifact_management_lazy_init(
         self, get_project_id_mock: mock.Mock
     ):

@@ -609,6 +609,32 @@ def _validate_user_id(user_id: Any) -> None:
         raise ValueError("user_id must be a non-empty string.")
 
 
+def _normalize_artifact_version(version: Any) -> Optional[int]:
+    """Converts a whole-number artifact version to an int.
+
+    Protobuf Struct deserializes JSON numbers as Python floats (e.g. ``0.0``),
+    which breaks ADK artifact services expecting an ``int`` or ``None``.
+
+    Args:
+        version: Optional artifact version (int or whole-number float).
+
+    Returns:
+        The integer version, or None if version is None.
+
+    Raises:
+        ValueError: If version is not None and not a whole number.
+    """
+    if version is None:
+        return None
+    if isinstance(version, bool):
+        raise ValueError("version must be a whole number.")
+    if isinstance(version, int):
+        return version
+    if isinstance(version, float) and version.is_integer():
+        return int(version)
+    raise ValueError(f"version must be a whole number, got {version!r}.")
+
+
 def _validate_run_config(run_config: Optional[Dict[str, Any]]):
     """Validates the run config."""
     from google.adk.agents.run_config import RunConfig
@@ -2058,6 +2084,7 @@ class AdkApp:
             Optional[types.Part]: The artifact or None if not found.
         """
         _validate_user_id(user_id)
+        normalized_version = _normalize_artifact_version(version)
         if not self._tmpl_attrs.get("artifact_service"):
             self.set_up()
         return await self._tmpl_attrs.get("artifact_service").load_artifact(
@@ -2065,7 +2092,7 @@ class AdkApp:
             user_id=user_id,
             filename=filename,
             session_id=session_id,
-            version=version,
+            version=normalized_version,
             **kwargs,
         )
 
@@ -2230,6 +2257,7 @@ class AdkApp:
             Optional[ArtifactVersion]: An ArtifactVersion object or None.
         """
         _validate_user_id(user_id)
+        normalized_version = _normalize_artifact_version(version)
         if not self._tmpl_attrs.get("artifact_service"):
             self.set_up()
         return await self._tmpl_attrs.get("artifact_service").get_artifact_version(
@@ -2237,7 +2265,7 @@ class AdkApp:
             user_id=user_id,
             filename=filename,
             session_id=session_id,
-            version=version,
+            version=normalized_version,
             **kwargs,
         )
 
