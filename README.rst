@@ -1,11 +1,11 @@
-Google Gemini Enterprise Agent Platform SDK for Python
-======================================================
+Google Gemini platform SDK for Python
+=====================================
 
 |GA| |pypi| |versions| |unit-tests| |system-tests| |sample-tests|
 
 .. note::
 
-   The Gemini Enterprise Agent Platform was formerly known as Vertex AI.
+   Gemini platform was formerly known as Vertex AI.
 
 .. warning::
 
@@ -37,7 +37,7 @@ Google Gemini Enterprise Agent Platform SDK for Python
 
    To avoid unexpected updates, pin the SDK version to ``< 2.0.0``.
 
-`Gemini Enterprise Agent Platform`_: Gemini Enterprise Agent Platform is Google Cloud's comprehensive platform for developers to build, scale, govern and optimize agents.
+`Gemini platform`_: Gemini platform is Google Cloud's comprehensive platform for developers to build, scale, govern and optimize agents.
 
 - `Client Library Documentation`_
 - `Product Documentation`_
@@ -54,7 +54,7 @@ Google Gemini Enterprise Agent Platform SDK for Python
    :target: https://storage.googleapis.com/cloud-devrel-public/python-aiplatform/badges/sdk-system-tests.html
 .. |sample-tests| image:: https://storage.googleapis.com/cloud-devrel-public/python-aiplatform/badges/sdk-sample-tests.svg
    :target: https://storage.googleapis.com/cloud-devrel-public/python-aiplatform/badges/sdk-sample-tests.html
-.. _Gemini Enterprise Agent Platform: https://cloud.google.com/vertex-ai/docs
+.. _Gemini platform: https://cloud.google.com/vertex-ai/docs
 .. _Client Library Documentation: https://cloud.google.com/python/docs/reference/aiplatform/latest
 .. _Product Documentation:  https://cloud.google.com/vertex-ai/docs
 
@@ -72,10 +72,10 @@ With :code:`uv`:
 
     uv pip install google-cloud-aiplatform
 
-Generative AI in the Gemini Enterprise Agent Platform SDK
+Generative AI in the Gemini platform SDK
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-To use Gen AI features from the Gemini Enterprise Agent Platform SDK, you can instantiate a Vertex SDK client with the following:
+To use Gen AI features from the Gemini platform SDK, you can instantiate a Vertex SDK client with the following:
 
 .. code-block:: Python
 
@@ -220,7 +220,7 @@ method.
       print(response.parsed_response.suggested_prompt)
 
 To call the data-driven prompt optimization, call the `launch_optimization_job` method.
-In this case however, we need to provide a VAPO (Gemini Enterprise Agent Platform Prompt Optimizer) config. This config needs to
+In this case however, we need to provide a VAPO (Gemini platform Prompt Optimizer) config. This config needs to
 have either service account or project **number** and the config path.
 Please refer to this `tutorial <https://cloud.google.com/vertex-ai/generative-ai/docs/learn/prompts/data-driven-optimizer>`_
 for more details on config parameter.
@@ -403,11 +403,11 @@ Delete a skill when it is no longer required.
 
 .. note::
 
-   The following Generative AI modules in the Gemini Enterprise Agent Platform SDK are deprecated as of June 24, 2025 and will be removed on June 24, 2026:
+   The following Generative AI modules in the Gemini platform SDK are deprecated as of June 24, 2025 and will be removed on June 24, 2026:
    ``vertexai.generative_models``, ``vertexai.language_models``, ``vertexai.vision_models``, ``vertexai.tuning``, ``vertexai.caching``. Please use the
    `Google Gen AI SDK <https://pypi.org/project/google-genai/>`_ to access these features. See
    `the migration guide <https://cloud.google.com/vertex-ai/generative-ai/docs/deprecations/genai-vertexai-sdk>`_ for details.
-   You can continue using all other Gemini Enterprise Agent Platform SDK modules, as they are the recommended way to use the API.
+   You can continue using all other Gemini platform SDK modules, as they are the recommended way to use the API.
 
 Quick Start
 -----------
@@ -416,12 +416,12 @@ In order to use this library, you first need to go through the following steps:
 
 1. `Select or create a Cloud Platform project.`_
 2. `Enable billing for your project.`_
-3. `Enable the Gemini Enterprise Agent Platform API.`_
+3. `Enable the Gemini platform API.`_
 4. `Setup Authentication.`_
 
 .. _Select or create a Cloud Platform project.: https://console.cloud.google.com/project
 .. _Enable billing for your project.: https://cloud.google.com/billing/docs/how-to/modify-project#enable_billing_for_a_project
-.. _Enable the Gemini Enterprise Agent Platform API.:  https://cloud.google.com/vertex-ai/docs/start/use-vertex-ai-python-sdk
+.. _Enable the Gemini platform API.:  https://cloud.google.com/vertex-ai/docs/start/use-vertex-ai-python-sdk
 .. _Setup Authentication.: https://googleapis.dev/python/google-api-core/latest/auth.html
 
 
@@ -441,7 +441,7 @@ The last version of this library compatible with Python 3.6 is google-cloud-aipl
 
 Overview
 ~~~~~~~~
-This section provides a brief overview of the Gemini Enterprise Agent Platform SDK for Python. You can also reference the notebooks in `vertex-ai-samples`_ for examples.
+This section provides a brief overview of the Gemini platform SDK for Python. You can also reference the notebooks in `vertex-ai-samples`_ for examples.
 
 .. _vertex-ai-samples: https://github.com/GoogleCloudPlatform/vertex-ai-samples/tree/main/notebooks/community/sdk
 
@@ -460,7 +460,7 @@ If none of the above scenarios could help you find the right tools for your task
 
 Importing
 ^^^^^^^^^
-Gemini Enterprise Agent Platform SDK resource based functionality can be used by importing the following namespace:
+Gemini platform SDK resource based functionality can be used by importing the following namespace:
 
 .. code-block:: Python
 
@@ -477,7 +477,7 @@ Initialize the SDK to store common configurations that you use with the SDK.
         # environment default used is not set
         project='my-project',
 
-        # the Gemini Enterprise Agent Platform region you will use
+        # the Gemini platform region you will use
         # defaults to us-central1
         location='us-central1',
 
@@ -490,7 +490,7 @@ Initialize the SDK to store common configurations that you use with the SDK.
         credentials=my_credentials,
 
         # customer managed encryption key resource name
-        # will be applied to all Gemini Enterprise Agent Platform resources if set
+        # will be applied to all Gemini platform resources if set
         encryption_spec_key_name=my_encryption_key_name,
 
         # the name of the experiment to use to track
@@ -503,7 +503,7 @@ Initialize the SDK to store common configurations that you use with the SDK.
 
 Datasets
 ^^^^^^^^
-Gemini Enterprise Agent Platform provides managed tabular, text, image, and video datasets. In the SDK, datasets can be used downstream to
+Gemini platform provides managed tabular, text, image, and video datasets. In the SDK, datasets can be used downstream to
 train models.
 
 To create a tabular dataset:
@@ -533,7 +533,7 @@ To get a previously created Dataset:
 
   dataset = aiplatform.ImageDataset('projects/my-project/location/us-central1/datasets/{DATASET_ID}')
 
-Gemini Enterprise Agent Platform supports a variety of dataset schemas. References to these schemas are available under the
+Gemini platform supports a variety of dataset schemas. References to these schemas are available under the
 :code:`aiplatform.schema.dataset` namespace. For more information on the supported dataset schemas please refer to the
 `Preparing data docs`_.
 
@@ -541,13 +541,13 @@ Gemini Enterprise Agent Platform supports a variety of dataset schemas. Referenc
 
 Training
 ^^^^^^^^
-The Gemini Enterprise Agent Platform SDK for Python allows you train Custom and AutoML Models.
+The Gemini platform SDK for Python allows you train Custom and AutoML Models.
 
 You can train custom models using a custom Python script, custom Python package, or container.
 
 **Preparing Your Custom Code**
 
-Gemini Enterprise Agent Platform custom training enables you to train on Gemini Enterprise Agent Platform datasets and produce Gemini Enterprise Agent Platform models. To do so your
+Gemini platform custom training enables you to train on Gemini platform datasets and produce Gemini platform models. To do so your
 script must adhere to the following contract:
 
 It must read datasets from the environment variables populated by the training service:
@@ -587,12 +587,12 @@ It must write the model artifact to the environment variable populated by the tr
                   accelerator_type='NVIDIA_TESLA_K80',
                   accelerator_count=1)
 
-In the code block above `my_dataset` is managed dataset created in the `Dataset` section above. The `model` variable is a managed Gemini Enterprise Agent Platform model that can be deployed or exported.
+In the code block above `my_dataset` is managed dataset created in the `Dataset` section above. The `model` variable is a managed Gemini platform model that can be deployed or exported.
 
 
 AutoMLs
 -------
-The Gemini Enterprise Agent Platform SDK for Python supports AutoML tabular, image, text, video, and forecasting.
+The Gemini platform SDK for Python supports AutoML tabular, image, text, video, and forecasting.
 
 To train an AutoML tabular model:
 
@@ -654,14 +654,14 @@ To deploy a model:
                           accelerator_count=1)
 
 
-Please visit `Importing models to Gemini Enterprise Agent Platform`_ for a detailed overview:
+Please visit `Importing models to Gemini platform`_ for a detailed overview:
 
-.. _Importing models to Gemini Enterprise Agent Platform: https://cloud.google.com/vertex-ai/docs/general/import-model
+.. _Importing models to Gemini platform: https://cloud.google.com/vertex-ai/docs/general/import-model
 
 Model Evaluation
 ----------------
 
-The Gemini Enterprise Agent Platform SDK for Python currently supports getting model evaluation metrics for all AutoML models.
+The Gemini platform SDK for Python currently supports getting model evaluation metrics for all AutoML models.
 
 To list all model evaluations for a model:
 
@@ -778,7 +778,7 @@ To delete an endpoint:
 Pipelines
 ---------
 
-To create a Gemini Enterprise Agent Platform Pipeline run and monitor until completion:
+To create a Gemini platform Pipeline run and monitor until completion:
 
 .. code-block:: Python
 
@@ -802,7 +802,7 @@ To create a Gemini Enterprise Agent Platform Pipeline run and monitor until comp
       pipeline_root=pipeline_root,
   )
 
-  # Execute pipeline in Gemini Enterprise Agent Platform and monitor until completion
+  # Execute pipeline in Gemini platform and monitor until completion
   pl.run(
     # Email address of service account to use for the pipeline run
     # You must have iam.serviceAccounts.actAs permission on the service account to use it
@@ -813,7 +813,7 @@ To create a Gemini Enterprise Agent Platform Pipeline run and monitor until comp
     sync=True
   )
 
-To create a Gemini Enterprise Agent Platform Pipeline without monitoring until completion, use `submit` instead of `run`:
+To create a Gemini platform Pipeline without monitoring until completion, use `submit` instead of `run`:
 
 .. code-block:: Python
 
@@ -837,7 +837,7 @@ To create a Gemini Enterprise Agent Platform Pipeline without monitoring until c
       pipeline_root=pipeline_root,
   )
 
-  # Submit the Pipeline to Gemini Enterprise Agent Platform
+  # Submit the Pipeline to Gemini platform
   pl.submit(
     # Email address of service account to use for the pipeline run
     # You must have iam.serviceAccounts.actAs permission on the service account to use it
@@ -887,7 +887,7 @@ To use Explanation Metadata in endpoint deployment and model upload:
 Cloud Profiler
 ----------------------------
 
-Cloud Profiler allows you to profile your remote Gemini Enterprise Agent Platform Training jobs on demand and visualize the results in Gemini Enterprise Agent Platform Tensorboard.
+Cloud Profiler allows you to profile your remote Gemini platform Training jobs on demand and visualize the results in Gemini platform Tensorboard.
 
 To start using the profiler with TensorFlow, update your training script to include the following:
 
@@ -897,7 +897,7 @@ To start using the profiler with TensorFlow, update your training script to incl
     ...
     cloud_profiler.init()
 
-Next, run the job with with a Gemini Enterprise Agent Platform TensorBoard instance. For full details on how to do this, visit https://cloud.google.com/vertex-ai/docs/experiments/tensorboard-overview
+Next, run the job with a Gemini platform TensorBoard instance. For full details on how to do this, visit https://cloud.google.com/vertex-ai/docs/experiments/tensorboard-overview
 
 Finally, visit your TensorBoard in your Google Cloud Console, navigate to the "Profile" tab, and click the `Capture Profile` button. This will allow users to capture profiling statistics for the running jobs.
 
@@ -905,12 +905,12 @@ Finally, visit your TensorBoard in your Google Cloud Console, navigate to the "P
 Next Steps
 ~~~~~~~~~~
 
--  Read the `Client Library Documentation`_ for Gemini Enterprise Agent Platform
+-  Read the `Client Library Documentation`_ for Gemini platform
    API to see other available methods on the client.
--  Read the `Gemini Enterprise Agent Platform API Product documentation`_ to learn
+-  Read the `Gemini platform API Product documentation`_ to learn
    more about the product and see How-to Guides.
 -  View this `README`_ to see the full list of Cloud
    APIs that we cover.
 
-.. _Gemini Enterprise Agent Platform API Product documentation:  https://cloud.google.com/vertex-ai/docs
+.. _Gemini platform API Product documentation:  https://cloud.google.com/vertex-ai/docs
 .. _README: https://github.com/googleapis/google-cloud-python/blob/main/README.rst

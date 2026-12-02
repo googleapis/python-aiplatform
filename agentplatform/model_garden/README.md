@@ -1,6 +1,6 @@
-# Gemini Enterprise Agent Platform Model Garden SDK for Python
+# Gemini platform Model Garden SDK for Python
 
-The Gemini Enterprise Agent Platform Model Garden SDK helps developers use [Model Garden](https://cloud.google.com/model-garden) open models to build AI-powered features and applications.
+The Gemini platform Model Garden SDK helps developers use [Model Garden](https://cloud.google.com/model-garden) open models to build AI-powered features and applications.
 The SDK supports use cases like the following:
 
 - Discover deployable models and their verified deployment configurations
@@ -366,7 +366,7 @@ Deploy methods now return a `DeployResponse` (resource names) instead of an
 
 ## Contributing
 
-See [Contributing](https://github.com/googleapis/python-aiplatform/blob/main/CONTRIBUTING.rst) for more information on contributing to the Gemini Enterprise Agent Platform Python SDK.
+See [Contributing](https://github.com/googleapis/python-aiplatform/blob/main/CONTRIBUTING.rst) for more information on contributing to the Gemini platform Python SDK.
 
 ## License
 
