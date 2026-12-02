@@ -15,12 +15,19 @@
 # pylint: disable=protected-access,bad-continuation
 
 import importlib
+import json
 from unittest import mock
 
 import agentplatform
+from agentplatform._genai import (
+    _prompt_optimizer_utils as agentplatform_prompt_optimizer_utils,
+)
 from agentplatform._genai import prompt_optimizer
 from agentplatform._genai import prompts
 from agentplatform._genai import types
+from vertexai._genai import (
+    _prompt_optimizer_utils as vertexai_prompt_optimizer_utils,
+)
 from google.genai import client
 import pandas as pd
 import pytest
@@ -317,3 +324,134 @@ class TestPrompts:
         )
 
     # # TODO(b/415060797): add more tests for prompt_optimizer.optimize
+
+
+_UTILS_MODULES = pytest.mark.parametrize(
+    "utils_module",
+    [agentplatform_prompt_optimizer_utils, vertexai_prompt_optimizer_utils],
+    ids=["agentplatform", "vertexai"],
+)
+
+
+class TestGetServiceAccount:
+
+    @_UTILS_MODULES
+    @pytest.mark.parametrize(
+        "config,expected",
+        [
+            ({"config_path": "gs://b/c.json"}, None),
+            (
+                {"config_path": "gs://b/c.json", "service_account": "sa@p.com"},
+                "sa@p.com",
+            ),
+            (
+                {
+                    "config_path": "gs://b/c.json",
+                    "service_account_project_number": _TEST_PROJECT_NUMBER,
+                },
+                f"{_TEST_PROJECT_NUMBER}-compute@developer.gserviceaccount.com",
+            ),
+        ],
+        ids=["neither", "service_account", "project_number"],
+    )
+    @pytest.mark.parametrize("as_dict", [True, False], ids=["dict", "model"])
+    def test_get_service_account(self, utils_module, config, expected, as_dict):
+        if not as_dict:
+            config = types.PromptOptimizerConfig(**config)
+        got = utils_module._get_service_account(config)
+        assert got == expected, f"_get_service_account({config!r}) returned {got!r}"
+
+    @_UTILS_MODULES
+    def test_get_service_account_both_set_raises(self, utils_module):
+        config = types.PromptOptimizerConfig(
+            config_path="gs://b/c.json",
+            service_account="sa@p.com",
+            service_account_project_number=_TEST_PROJECT_NUMBER,
+        )
+        with pytest.raises(ValueError, match="Only one of service_account"):
+            utils_module._get_service_account(config)
+
+
+_LAUNCH_SERVICE_ACCOUNT_CASES = pytest.mark.parametrize(
+    "config_kwargs,expected_service_account",
+    [
+        ({}, None),
+        ({"service_account": "sa@p.com"}, "sa@p.com"),
+        (
+            {"service_account_project_number": _TEST_PROJECT_NUMBER},
+            f"{_TEST_PROJECT_NUMBER}-compute@developer.gserviceaccount.com",
+        ),
+    ],
+    ids=["neither", "service_account", "project_number"],
+)
+
+
+def _sent_job_spec(request_mock):
+    request_mock.assert_called_once()
+    _, path, request_dict, _ = request_mock.call_args.args
+    assert path == "customJobs", f"unexpected request path {path!r}"
+    return request_dict["jobSpec"]
+
+
+class TestLaunchOptimizationJobServiceAccount:
+
+    def setup_method(self):
+        importlib.reload(agentplatform)
+        agentplatform.init(project=_TEST_PROJECT, location=_TEST_LOCATION)
+
+    @_LAUNCH_SERVICE_ACCOUNT_CASES
+    @mock.patch.object(client.Client, "_get_api_client")
+    def test_launch_optimization_job_service_account(
+        self, mock_client, config_kwargs, expected_service_account
+    ):
+        api_client = mock_client.return_value
+        api_client.request.return_value = mock.Mock(
+            body=json.dumps({"name": f"{_TEST_PARENT}/customJobs/123"})
+        )
+        test_client = agentplatform.Client(
+            project=_TEST_PROJECT, location=_TEST_LOCATION
+        )
+        test_client.prompts.launch_optimization_job(
+            method=types.PromptOptimizerMethod.VAPO,
+            config=types.PromptOptimizerConfig(
+                config_path="gs://b/c.json",
+                wait_for_completion=False,
+                **config_kwargs,
+            ),
+        )
+        job_spec = _sent_job_spec(api_client.request)
+        assert (
+            job_spec.get("service_account") == expected_service_account
+        ), f"jobSpec sent was {job_spec!r}"
+        if expected_service_account is None:
+            assert "service_account" not in job_spec, f"jobSpec sent was {job_spec!r}"
+            assert "serviceAccount" not in job_spec, f"jobSpec sent was {job_spec!r}"
+
+    @pytest.mark.asyncio
+    @_LAUNCH_SERVICE_ACCOUNT_CASES
+    @mock.patch.object(client.Client, "_get_api_client")
+    async def test_async_launch_optimization_job_service_account(
+        self, mock_client, config_kwargs, expected_service_account
+    ):
+        api_client = mock_client.return_value
+        api_client.async_request = mock.AsyncMock(
+            return_value=mock.Mock(
+                body=json.dumps({"name": f"{_TEST_PARENT}/customJobs/123"})
+            )
+        )
+        test_client = agentplatform.Client(
+            project=_TEST_PROJECT, location=_TEST_LOCATION
+        )
+        await test_client.aio.prompts.launch_optimization_job(
+            method=types.PromptOptimizerMethod.VAPO,
+            config=types.PromptOptimizerConfig(
+                config_path="gs://b/c.json", **config_kwargs
+            ),
+        )
+        job_spec = _sent_job_spec(api_client.async_request)
+        assert (
+            job_spec.get("service_account") == expected_service_account
+        ), f"jobSpec sent was {job_spec!r}"
+        if expected_service_account is None:
+            assert "service_account" not in job_spec, f"jobSpec sent was {job_spec!r}"
+            assert "serviceAccount" not in job_spec, f"jobSpec sent was {job_spec!r}"

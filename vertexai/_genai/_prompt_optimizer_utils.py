@@ -149,8 +149,12 @@ def _get_few_shot_prompt(
 
 def _get_service_account(
     config: types.PromptOptimizerConfigOrDict,
-) -> str:
-    """Get the service account from the config for the custom job."""
+) -> Optional[str]:
+    """Get the service account from the config for the custom job.
+
+    Returns None when neither field is set, so the job runs as the Vertex AI
+    service agent.
+    """
     if isinstance(config, dict):
         config = types.PromptOptimizerConfig.model_validate(config)
 
@@ -165,10 +169,7 @@ def _get_service_account(
         return config.service_account  # pytype: disable=attribute-error
     elif config.service_account_project_number:  # pytype: disable=attribute-error
         return f"{config.service_account_project_number}-compute@developer.gserviceaccount.com"  # pytype: disable=attribute-error
-    else:
-        raise ValueError(
-            "Either service_account or service_account_project_number " "is required."
-        )
+    return None
 
 
 def _clean_and_parse_optimized_prompt(output_str: str) -> Optional[Any]:
