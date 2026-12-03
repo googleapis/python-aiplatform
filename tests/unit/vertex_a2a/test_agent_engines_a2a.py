@@ -776,13 +776,11 @@ class TestWrapA2aSecurity:
     @pytest.mark.parametrize(
         "module_getter",
         [
-            lambda: __import__(
-                "google.cloud.aiplatform.vertexai._genai._agent_engines_utils",
-                fromlist=["_agent_engines_utils"],
+            lambda: importlib.import_module(
+                "vertexai._genai._agent_engines_utils"
             ),
-            lambda: __import__(
-                "google.cloud.aiplatform.agentplatform._genai._runtimes_utils",
-                fromlist=["_runtimes_utils"],
+            lambda: importlib.import_module(
+                "agentplatform._genai._runtimes_utils"
             ),
         ],
     )
@@ -955,13 +953,11 @@ class TestWrapA2aSecurity:
         "module_getter",
         [
             lambda: _agent_engines,
-            lambda: __import__(
-                "google.cloud.aiplatform.vertexai._genai._agent_engines_utils",
-                fromlist=["_agent_engines_utils"],
+            lambda: importlib.import_module(
+                "vertexai._genai._agent_engines_utils"
             ),
-            lambda: __import__(
-                "google.cloud.aiplatform.agentplatform._genai._runtimes_utils",
-                fromlist=["_runtimes_utils"],
+            lambda: importlib.import_module(
+                "agentplatform._genai._runtimes_utils"
             ),
         ],
     )
