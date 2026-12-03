@@ -22,6 +22,7 @@ import functools
 import inspect
 import logging
 import os
+import re
 import types
 from typing import Any, Iterator, List, Optional, Sequence, Tuple, Type, TypeVar, Union
 
@@ -63,6 +64,27 @@ _TVertexAiServiceClientWithOverride = TypeVar(
 _TOP_GOOGLE_CONSTRUCTOR_METHOD_TAG = "top_google_constructor_method"
 
 _ENFORCE_BUCKET_OWNERSHIP_ENV_VAR = "GOOGLE_CLOUD_AIPLATFORM_ENFORCE_BUCKET_OWNERSHIP"
+
+_UNIVERSE_DOMAIN_RE = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
+
+
+def _validate_universe_domain(universe_domain: str) -> str:
+    """Strips and validates a universe domain string."""
+    if not isinstance(universe_domain, str):
+        raise ValueError("universe_domain must be a valid domain string.")
+    stripped = universe_domain.strip()
+    if not stripped:
+        raise ValueError("universe_domain cannot be empty.")
+    if not _UNIVERSE_DOMAIN_RE.fullmatch(stripped):
+        raise ValueError(
+            f"Invalid universe_domain ({stripped!r}). Must be a valid domain string."
+        )
+    return stripped
+
+
+def _is_default_universe_domain(universe_domain: str) -> bool:
+    """Returns True if universe_domain matches DEFAULT_UNIVERSE_DOMAIN."""
+    return universe_domain.lower() == constants.DEFAULT_UNIVERSE_DOMAIN.lower()
 
 
 class _Product(enum.Enum):
@@ -130,6 +152,7 @@ class _Config:
         self._network = None
         self._service_account = None
         self._api_endpoint = None
+        self._universe_domain = None
         self._api_key = None
         self._api_transport = None
         self._request_metadata = None
@@ -153,6 +176,7 @@ class _Config:
         network: Optional[str] = None,
         service_account: Optional[str] = None,
         api_endpoint: Optional[str] = None,
+        universe_domain: Optional[str] = None,
         api_key: Optional[str] = None,
         api_transport: Optional[str] = None,
         request_metadata: Optional[Sequence[Tuple[str, str]]] = None,
@@ -215,6 +239,11 @@ class _Config:
             api_endpoint (str):
                 Optional. The desired API endpoint,
                 e.g., us-central1-aiplatform.googleapis.com
+            universe_domain (str):
+                Optional. The universe domain for API calls, e.g.,
+                "googleapis.com". When omitted, resolves from the
+                GOOGLE_CLOUD_UNIVERSE_DOMAIN environment variable, already-loaded
+                credentials, or defaults to "googleapis.com".
             api_key (str):
                 Optional. The API key to use for service calls.
                 NOTE: Not all services support API keys.
@@ -237,6 +266,18 @@ class _Config:
         """
         # This method mutates state, so we need to be careful with the validation
         # First, we need to validate all passed values
+        if universe_domain is not None:
+            universe_domain = _validate_universe_domain(universe_domain)
+
+        effective_universe = self.get_effective_universe_domain(
+            universe_domain=universe_domain,
+            credentials=credentials,
+        )
+        self._validate_universe_domain_parity(
+            effective_universe=effective_universe,
+            credentials=credentials or self._credentials,
+        )
+
         if api_transport:
             VALID_TRANSPORT_TYPES = ["grpc", "rest"]
             if api_transport not in VALID_TRANSPORT_TYPES:
@@ -248,11 +289,23 @@ class _Config:
             elif api_key and api_transport != "rest":
                 raise ValueError(f"{api_transport} is not supported with API keys. ")
         else:
-            if not project and not api_transport:
+            if not _is_default_universe_domain(effective_universe):
+                # Off googleapis.com, preserve an explicit transport across
+                # partial re-init unless a projectless API key requires REST.
+                if not self._api_transport or (
+                    api_key and not project and not self._project
+                ):
+                    api_transport = "rest"
+            elif not project:
                 api_transport = "rest"
 
         if location:
-            utils.validate_region(location)
+            utils.validate_region(
+                location,
+                universe_domain=universe_domain,
+                api_endpoint=api_endpoint,
+                credentials=credentials,
+            )
             # Set api_transport as "rest" if location is "global".
             if location == "global" and not api_transport:
                 self._api_transport = "rest"
@@ -278,6 +331,8 @@ class _Config:
         # Then we change the main state
         if api_endpoint is not None:
             self._api_endpoint = api_endpoint
+        if universe_domain is not None:
+            self._universe_domain = universe_domain
         if api_transport:
             self._api_transport = api_transport
         if project:
@@ -353,6 +408,115 @@ class _Config:
         return self._api_endpoint
 
     @property
+    def universe_domain(self) -> Optional[str]:
+        """Configured universe domain, if provided."""
+        return self._universe_domain
+
+    def get_effective_universe_domain(
+        self,
+        universe_domain: Optional[str] = None,
+        credentials: Optional[auth_credentials.Credentials] = None,
+    ) -> str:
+        """Resolves the effective universe domain without loading default credentials.
+
+        Precedence: explicit argument, `init` value, GOOGLE_CLOUD_UNIVERSE_DOMAIN,
+        already-loaded credentials' `universe_domain`, then DEFAULT_UNIVERSE_DOMAIN.
+
+        Args:
+            universe_domain: Optional explicit universe domain override.
+            credentials: Optional already-loaded credentials to inspect.
+
+        Returns:
+            The resolved universe domain string.
+        """
+        if universe_domain is not None:
+            return _validate_universe_domain(universe_domain)
+
+        if self._universe_domain:
+            return _validate_universe_domain(self._universe_domain)
+
+        env_universe = os.getenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN")
+        if env_universe and env_universe.strip():
+            return _validate_universe_domain(env_universe)
+
+        loaded_credentials = credentials or self._credentials
+        if loaded_credentials is not None:
+            cred_universe = getattr(loaded_credentials, "universe_domain", None)
+            if isinstance(cred_universe, str) and cred_universe.strip():
+                return _validate_universe_domain(cred_universe)
+
+        return constants.DEFAULT_UNIVERSE_DOMAIN
+
+    def is_custom_universe_or_endpoint(
+        self,
+        universe_domain: Optional[str] = None,
+        api_endpoint: Optional[str] = None,
+        credentials: Optional[auth_credentials.Credentials] = None,
+    ) -> bool:
+        """Returns True if a custom universe domain or API endpoint is active."""
+        effective_universe = self.get_effective_universe_domain(
+            universe_domain=universe_domain,
+            credentials=credentials,
+        )
+        if not _is_default_universe_domain(effective_universe):
+            return True
+        effective_endpoint = (
+            api_endpoint if api_endpoint is not None else self._api_endpoint
+        )
+        return bool(effective_endpoint)
+
+    def get_storage_client_options(
+        self,
+        universe_domain: Optional[str] = None,
+        credentials: Optional[auth_credentials.Credentials] = None,
+    ) -> Optional[client_options.ClientOptions]:
+        """Returns ClientOptions for Cloud Storage off googleapis.com, else None."""
+        effective_universe = self.get_effective_universe_domain(
+            universe_domain=universe_domain,
+            credentials=credentials,
+        )
+        if _is_default_universe_domain(effective_universe):
+            return None
+        return client_options.ClientOptions(
+            universe_domain=effective_universe,
+            api_endpoint=f"https://storage.{effective_universe}",
+        )
+
+    def _validate_universe_domain_parity(
+        self,
+        effective_universe: str,
+        credentials: Optional[auth_credentials.Credentials],
+    ) -> None:
+        """Raises ValueError if loaded credentials disagree with effective_universe."""
+        if credentials is None:
+            return
+        cred_universe = getattr(credentials, "universe_domain", None)
+        if isinstance(cred_universe, str) and cred_universe.strip():
+            validated_cred_universe = _validate_universe_domain(cred_universe)
+            if validated_cred_universe.lower() != effective_universe.lower():
+                raise ValueError(
+                    f"Configured universe domain ({effective_universe}) does not "
+                    f"match credentials universe domain ({validated_cred_universe})."
+                )
+
+    def _get_effective_api_transport(
+        self,
+        universe_domain: Optional[str] = None,
+    ) -> Optional[str]:
+        """Returns the effective API transport, or None to use the default.
+
+        Defaults to "rest" when a custom universe domain is active and no
+        transport was configured.
+        """
+        if self._api_transport is not None:
+            return self._api_transport
+        if not _is_default_universe_domain(
+            self.get_effective_universe_domain(universe_domain=universe_domain)
+        ):
+            return "rest"
+        return None
+
+    @property
     def api_key(self) -> Optional[str]:
         """API Key, if provided."""
         return self._api_key
@@ -383,18 +547,35 @@ class _Config:
 
         return project_id
 
-    @property
-    def location(self) -> str:
-        """Default location."""
+    def _get_location(
+        self,
+        universe_domain: Optional[str] = None,
+    ) -> str:
+        """Resolves location using the given universe domain context."""
         if self._location:
             return self._location
 
+        effective_universe = self.get_effective_universe_domain(
+            universe_domain=universe_domain
+        )
         location = os.getenv("GOOGLE_CLOUD_REGION") or os.getenv("CLOUD_ML_REGION")
         if location:
-            utils.validate_region(location)
+            utils.validate_region(location, universe_domain=effective_universe)
             return location
 
+        if not _is_default_universe_domain(effective_universe):
+            raise ValueError(
+                "No location found. Provide `location` to `init()` or set "
+                "GOOGLE_CLOUD_REGION / CLOUD_ML_REGION when using a custom "
+                "universe domain."
+            )
+
         return constants.DEFAULT_REGION
+
+    @property
+    def location(self) -> str:
+        """Default location."""
+        return self._get_location()
 
     @property
     def staging_bucket(self) -> Optional[str]:
@@ -467,6 +648,7 @@ class _Config:
         api_base_path_override: Optional[str] = None,
         api_key: Optional[str] = None,
         api_path_override: Optional[str] = None,
+        universe_domain: Optional[str] = None,
     ) -> client_options.ClientOptions:
         """Creates GAPIC client_options using location and type.
 
@@ -479,44 +661,78 @@ class _Config:
             api_base_path_override (str): Optional. Override default API base path.
             api_key (str): Optional. API key to use for the client.
             api_path_override (str): Optional. Override default api path.
+            universe_domain (str): Optional. Override universe domain.
         Returns:
             clients_options (google.api_core.client_options.ClientOptions):
                 A ClientOptions object set with regionalized API endpoint, i.e.
                 { "api_endpoint": "us-central1-aiplatform.googleapis.com" } or
                 { "api_endpoint": "asia-east1-aiplatform.googleapis.com" }
         """
+        effective_universe = self.get_effective_universe_domain(
+            universe_domain=universe_domain
+        )
+        is_custom_universe = not _is_default_universe_domain(effective_universe)
+        default_api_base_path = (
+            f"aiplatform.{effective_universe}"
+            if is_custom_universe
+            else constants.API_BASE_PATH
+        )
+        default_prediction_base_path = (
+            f"aiplatform.{effective_universe}"
+            if is_custom_universe
+            else constants.PREDICTION_API_BASE_PATH
+        )
 
         api_endpoint = self.api_endpoint
+        effective_location = location_override or self._location
+        is_global_endpoint = (
+            (effective_location is not None and effective_location.lower() == "global")
+            if is_custom_universe
+            else self._location == "global"
+        )
 
         if api_endpoint is None and (
-            (not self._project and not self._location and not location_override)
-            or self._location == "global"
+            (
+                not self._project
+                and not self._location
+                and not location_override
+                and (not is_custom_universe or bool(api_key or self._api_key))
+            )
+            or is_global_endpoint
         ):
             # Default endpoint is location invariant if using API key or global
             # location.
-            api_endpoint = "aiplatform.googleapis.com"
+            api_endpoint = (
+                (api_path_override or default_api_base_path)
+                if is_custom_universe
+                else "aiplatform.googleapis.com"
+            )
 
         # If both project and API key are passed in, project takes precedence.
         if api_endpoint is None:
             # Form the default endpoint to use with no API key.
-            if not (self.location or location_override):
+            region = location_override or self._get_location(
+                universe_domain=effective_universe
+            )
+            if not region:
                 raise ValueError(
                     "No location found. Provide or initialize SDK with a location."
                 )
 
-            region = location_override or self.location
             region = region.lower()
 
-            utils.validate_region(region)
+            utils.validate_region(region, universe_domain=effective_universe)
 
             service_base_path = api_base_path_override or (
-                constants.PREDICTION_API_BASE_PATH
+                default_prediction_base_path
                 if prediction_client
-                else constants.API_BASE_PATH
+                else default_api_base_path
             )
 
             if api_path_override:
                 api_endpoint = api_path_override
+            elif is_custom_universe and region == "global":
+                api_endpoint = default_api_base_path
             elif ".rep." in service_base_path:
                 # Already an mREP host (e.g. via api_base_path_override); use as-is.
                 api_endpoint = service_base_path
@@ -525,12 +741,22 @@ class _Config:
             else:
                 api_endpoint = f"{region}-{service_base_path}"
 
+        client_universe_domain = (
+            effective_universe
+            if is_custom_universe
+            else constants.DEFAULT_UNIVERSE_DOMAIN
+        )
         # Project/location take precedence over api_key
         if api_key and not self._project:
             return client_options.ClientOptions(
-                api_endpoint=api_endpoint, api_key=api_key
+                api_endpoint=api_endpoint,
+                api_key=api_key,
+                universe_domain=client_universe_domain,
             )
-        return client_options.ClientOptions(api_endpoint=api_endpoint)
+        return client_options.ClientOptions(
+            api_endpoint=api_endpoint,
+            universe_domain=client_universe_domain,
+        )
 
     def common_location_path(
         self, project: Optional[str] = None, location: Optional[str] = None
@@ -566,6 +792,7 @@ class _Config:
         api_path_override: Optional[str] = None,
         appended_user_agent: Optional[List[str]] = None,
         appended_gapic_version: Optional[str] = None,
+        universe_domain: Optional[str] = None,
     ) -> _TVertexAiServiceClientWithOverride:
         """Instantiates a given VertexAiServiceClient with optional
         overrides.
@@ -585,6 +812,7 @@ class _Config:
                 separated by spaces.
             appended_gapic_version (str):
                 Optional. GAPIC version suffix appended in the client info.
+            universe_domain (str): Optional. Override universe domain.
         Returns:
             client: Instantiated Vertex AI Service client with optional overrides
         """
@@ -619,20 +847,53 @@ class _Config:
             user_agent=user_agent,
         )
 
+        had_cached_credentials = self._credentials is not None
+        had_cached_project = self._project is not None
+        resolved_credentials = credentials or self.credentials
+        try:
+            effective_universe = self.get_effective_universe_domain(
+                universe_domain=universe_domain,
+                credentials=resolved_credentials,
+            )
+            self._validate_universe_domain_parity(
+                effective_universe=effective_universe,
+                credentials=resolved_credentials,
+            )
+        except ValueError:
+            # Roll back ADC/project lazily loaded by this call so a mismatched
+            # or invalid default does not stick on retry.
+            if not had_cached_credentials:
+                self._credentials = None
+                if not had_cached_project:
+                    self._project = None
+            raise
+        if resolved_credentials is not None and not _is_default_universe_domain(
+            effective_universe
+        ):
+            resolved_credentials = auth_credentials.with_scopes_if_required(
+                resolved_credentials,
+                scopes=constants.DEFAULT_AUTHED_SCOPES,
+            )
+
         kwargs = {
-            "credentials": credentials or self.credentials,
+            "credentials": resolved_credentials,
             "client_options": self.get_client_options(
                 location_override=location_override,
                 prediction_client=prediction_client,
                 api_key=api_key,
                 api_base_path_override=api_base_path_override,
                 api_path_override=api_path_override,
+                universe_domain=effective_universe,
             ),
             "client_info": client_info,
         }
 
+        api_transport = self._get_effective_api_transport(
+            universe_domain=effective_universe
+        )
+
         # Do not pass "grpc", rely on gapic defaults unless "rest" is specified
-        if self._api_transport == "rest" and "Async" in client_class.__name__:
+        if api_transport == "rest" and "Async" in client_class.__name__:
             # User requests async rest
             if self._async_rest_credentials:
                 # Rest async recieves credentials from _async_rest_credentials
@@ -647,9 +908,9 @@ class _Config:
                     + "Falling back to grpc since no async rest credentials "
                     + "were detected."
                 )
-        elif self._api_transport == "rest":
+        elif api_transport == "rest":
             # User requests sync REST
-            kwargs["transport"] = self._api_transport
+            kwargs["transport"] = api_transport
 
         client = client_class(**kwargs)
         # We only wrap the client if the request_metadata is set at the creation time.
@@ -731,7 +992,7 @@ global_pool = futures.ThreadPoolExecutor(
 
 def _set_async_rest_credentials(credentials: AsyncCredentials):
     """Private method to set async REST credentials."""
-    if global_config._api_transport != "rest":
+    if global_config._get_effective_api_transport() != "rest":
         raise ValueError(
             "Async REST credentials can only be set when using REST transport."
         )
