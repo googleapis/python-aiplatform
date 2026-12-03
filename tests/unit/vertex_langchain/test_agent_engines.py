@@ -430,7 +430,7 @@ _TEST_CUSTOM_ASYNC_STREAM_METHOD_DEFAULT_DOCSTRING = """
 """
 _TEST_METHOD_TO_BE_UNREGISTERED_NAME = "method_to_be_unregistered"
 _TEST_QUERY_PROMPT = "Find the first fibonacci number greater than 999"
-_TEST_AGENT_ENGINE_ENV_KEY = "GOOGLE_CLOUD_AGENT_ENGINE_ENV"
+_TEST_AGENT_ENGINE_ENV_KEY = "TEST_AGENT_ENGINE_ENV"
 _TEST_AGENT_ENGINE_ENV_VALUE = "test_env_value"
 _TEST_AGENT_ENGINE_GCS_URI = "{}/{}/{}".format(
     _TEST_STAGING_BUCKET,
@@ -1243,6 +1243,99 @@ class TestAgentEngine:
             name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
             retry=_TEST_RETRY,
         )
+
+    @pytest.mark.parametrize(
+        "env_var_name",
+        [
+            # Both allowlisted exceptions to the reserved prefix.
+            "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY",
+            "GOOGLE_CLOUD_AGENT_ENGINE_RUN_SYNC_IN_THREADPOOL",
+            # Not reserved: the service defaults it, but honors a user value.
+            "GOOGLE_CLOUD_LOCATION",
+            # Boundary case: X_GOOGLE_ has a trailing underscore, so X_GOOGLE is allowed.
+            "X_GOOGLE",
+            # The reserved names are case-sensitive.
+            "google_cloud_project",
+            "x_google_foo",
+        ],
+    )
+    def test_create_agent_engine_with_allowed_env_var(
+        self,
+        env_var_name,
+        create_agent_engine_mock,
+        cloud_storage_create_bucket_mock,
+        tarfile_open_mock,
+        cloudpickle_dump_mock,
+        cloudpickle_load_mock,
+        importlib_metadata_version_mock,
+        get_agent_engine_mock,
+        get_gca_resource_mock,
+    ):
+        agent_engines.create(
+            self.test_agent,
+            display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+            requirements=_TEST_AGENT_ENGINE_REQUIREMENTS,
+            env_vars={env_var_name: _TEST_AGENT_ENGINE_ENV_VALUE},
+        )
+        got_spec = create_agent_engine_mock.call_args.kwargs["reasoning_engine"].spec
+        assert got_spec.deployment_spec.env == [
+            types.EnvVar(name=env_var_name, value=_TEST_AGENT_ENGINE_ENV_VALUE)
+        ]
+
+    def test_create_agent_engine_adk_injects_reserved_telemetry_env_var(
+        self,
+        create_agent_engine_mock,
+        cloud_storage_create_bucket_mock,
+        tarfile_open_mock,
+        cloudpickle_dump_mock,
+        cloudpickle_load_mock,
+        importlib_metadata_version_mock,
+        get_agent_engine_mock,
+        get_gca_resource_mock,
+    ):
+        # Verifies ADK telemetry injection succeeds without raising and adds
+        # the allowlisted telemetry variable.
+        with mock.patch.object(_agent_engines, "_is_adk_agent", return_value=True):
+            agent_engines.create(
+                self.test_agent,
+                display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                requirements=_TEST_AGENT_ENGINE_REQUIREMENTS,
+            )
+        got_spec = create_agent_engine_mock.call_args.kwargs["reasoning_engine"].spec
+        assert got_spec.deployment_spec.env == [
+            types.EnvVar(
+                name="GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY",
+                value="unspecified",
+            )
+        ]
+
+    def test_create_agent_engine_adk_rejects_reserved_env_var_before_telemetry_injection(
+        self,
+        create_agent_engine_mock,
+        cloud_storage_create_bucket_mock,
+        tarfile_open_mock,
+        cloudpickle_dump_mock,
+        cloudpickle_load_mock,
+        importlib_metadata_version_mock,
+        get_agent_engine_mock,
+        get_gca_resource_mock,
+    ):
+        # Proves reserved-name validation executes on the caller's input before
+        # ADK telemetry injection runs.
+        with mock.patch.object(_agent_engines, "_is_adk_agent", return_value=True):
+            with mock.patch.object(
+                _agent_engines, "_add_telemetry_enablement_env"
+            ) as add_telemetry_mock:
+                with pytest.raises(
+                    ValueError, match="GOOGLE_CLOUD_PROJECT.*is reserved"
+                ):
+                    agent_engines.create(
+                        self.test_agent,
+                        display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                        requirements=_TEST_AGENT_ENGINE_REQUIREMENTS,
+                        env_vars={"GOOGLE_CLOUD_PROJECT": "test-value"},
+                    )
+                add_telemetry_mock.assert_not_called()
 
     def test_create_agent_engine_with_build_options(
         self,
@@ -3494,6 +3587,180 @@ class TestAgentEngineErrors:
                 ),
             )
 
+    @pytest.mark.parametrize(
+        "env_var_name,expected_error",
+        [
+            ("GOOGLE_CLOUD_QUOTA_PROJECT", "GOOGLE_CLOUD_QUOTA_PROJECT.*is reserved"),
+            ("GOOGLE_CLOUD_PROJECT", "GOOGLE_CLOUD_PROJECT.*is reserved"),
+            ("EXTENSION_APP_FILE", "EXTENSION_APP_FILE.*is reserved"),
+            ("PORT", "PORT.*is reserved"),
+            ("K_SERVICE", "K_SERVICE.*is reserved"),
+            ("K_REVISION", "K_REVISION.*is reserved"),
+            ("K_CONFIGURATION", "K_CONFIGURATION.*is reserved"),
+            (
+                "GOOGLE_APPLICATION_CREDENTIALS",
+                "GOOGLE_APPLICATION_CREDENTIALS.*is reserved",
+            ),
+            (
+                "GOOGLE_CLOUD_AGENT_ENGINE",
+                "GOOGLE_CLOUD_AGENT_ENGINE.*uses the reserved prefix",
+            ),
+            (
+                "GOOGLE_CLOUD_AGENT_ENGINE_FOO",
+                "GOOGLE_CLOUD_AGENT_ENGINE_FOO.*uses the reserved prefix",
+            ),
+            (
+                "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY_EXTRA",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY_EXTRA.*uses the reserved prefix",
+            ),
+            ("X_GOOGLE_", "X_GOOGLE_.*uses the reserved prefix"),
+            ("X_GOOGLE_FOO", "X_GOOGLE_FOO.*uses the reserved prefix"),
+        ],
+    )
+    def test_create_agent_engine_with_reserved_env_var(
+        self,
+        env_var_name,
+        expected_error,
+        create_agent_engine_mock,
+        cloud_storage_create_bucket_mock,
+        tarfile_open_mock,
+        cloudpickle_dump_mock,
+        cloudpickle_load_mock,
+        importlib_metadata_version_mock,
+        get_agent_engine_mock,
+    ):
+        upload_mocks = (
+            cloud_storage_create_bucket_mock,
+            cloudpickle_dump_mock,
+            create_agent_engine_mock,
+        )
+        before = _call_counts(*upload_mocks)
+        with pytest.raises(ValueError, match=expected_error):
+            agent_engines.create(
+                self.test_agent,
+                display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                requirements=_TEST_AGENT_ENGINE_REQUIREMENTS,
+                env_vars={env_var_name: _TEST_AGENT_ENGINE_ENV_VALUE},
+            )
+        assert _call_counts(*upload_mocks) == before
+
+    def test_create_agent_engine_with_reserved_secret_env_var(
+        self,
+        create_agent_engine_mock,
+        cloud_storage_create_bucket_mock,
+        tarfile_open_mock,
+        cloudpickle_dump_mock,
+        cloudpickle_load_mock,
+        importlib_metadata_version_mock,
+        get_agent_engine_mock,
+    ):
+        upload_mocks = (
+            cloud_storage_create_bucket_mock,
+            cloudpickle_dump_mock,
+            create_agent_engine_mock,
+        )
+        before = _call_counts(*upload_mocks)
+        with pytest.raises(ValueError, match="GOOGLE_CLOUD_PROJECT.*is reserved"):
+            agent_engines.create(
+                self.test_agent,
+                display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                requirements=_TEST_AGENT_ENGINE_REQUIREMENTS,
+                env_vars={
+                    "GOOGLE_CLOUD_PROJECT": types.SecretRef(
+                        secret="TEST_SECRET_NAME",
+                        version="TEST_SECRET_VERSION",
+                    ),
+                },
+            )
+        assert _call_counts(*upload_mocks) == before
+
+    @pytest.mark.parametrize("env_vars", [["PORT"], ("PORT",)])
+    def test_create_agent_engine_with_reserved_env_var_in_sequence(
+        self,
+        env_vars,
+        create_agent_engine_mock,
+        cloud_storage_create_bucket_mock,
+        tarfile_open_mock,
+        cloudpickle_dump_mock,
+        cloudpickle_load_mock,
+        importlib_metadata_version_mock,
+        get_agent_engine_mock,
+    ):
+        upload_mocks = (
+            cloud_storage_create_bucket_mock,
+            cloudpickle_dump_mock,
+            create_agent_engine_mock,
+        )
+        before = _call_counts(*upload_mocks)
+        with mock.patch.dict(os.environ, {"PORT": "8080"}):
+            with pytest.raises(ValueError, match="PORT.*is reserved"):
+                agent_engines.create(
+                    self.test_agent,
+                    display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                    requirements=_TEST_AGENT_ENGINE_REQUIREMENTS,
+                    env_vars=env_vars,
+                )
+        assert _call_counts(*upload_mocks) == before
+
+    @pytest.mark.parametrize("env_vars", [{"PORT": "8080"}, ["PORT"]])
+    def test_update_agent_engine_with_reserved_env_var(
+        self,
+        env_vars,
+        update_agent_engine_mock,
+        create_agent_engine_mock,
+        cloud_storage_create_bucket_mock,
+        tarfile_open_mock,
+        cloudpickle_dump_mock,
+        cloudpickle_load_mock,
+        importlib_metadata_version_mock,
+        get_agent_engine_mock,
+        get_gca_resource_mock,
+    ):
+        test_agent_engine = _generate_agent_engine_to_update()
+        upload_mocks = (
+            cloud_storage_create_bucket_mock,
+            cloudpickle_dump_mock,
+            tarfile_open_mock,
+            update_agent_engine_mock,
+        )
+        before = _call_counts(*upload_mocks)
+        with mock.patch.dict(os.environ, {"PORT": "8080"}):
+            with pytest.raises(ValueError, match="PORT.*is reserved"):
+                test_agent_engine.update(
+                    agent_engine=self.test_agent,
+                    env_vars=env_vars,
+                )
+        assert _call_counts(*upload_mocks) == before
+
+    def test_update_agent_engine_module_with_reserved_env_var(
+        self,
+        update_agent_engine_mock,
+        create_agent_engine_mock,
+        cloud_storage_create_bucket_mock,
+        tarfile_open_mock,
+        cloudpickle_dump_mock,
+        cloudpickle_load_mock,
+        importlib_metadata_version_mock,
+        get_agent_engine_mock,
+        get_gca_resource_mock,
+    ):
+        test_agent_engine = _generate_agent_engine_to_update()
+        upload_mocks = (
+            cloud_storage_create_bucket_mock,
+            cloudpickle_dump_mock,
+            tarfile_open_mock,
+            update_agent_engine_mock,
+        )
+        before = _call_counts(*upload_mocks)
+        with pytest.raises(ValueError, match="PORT.*is reserved"):
+            # The module-level update() does a get() first, then nothing else.
+            agent_engines.update(
+                resource_name=test_agent_engine.resource_name,
+                agent_engine=self.test_agent,
+                env_vars={"PORT": "8080"},
+            )
+        assert _call_counts(*upload_mocks) == before
+
     def test_update_agent_engine_unspecified_staging_bucket(
         self,
         update_agent_engine_mock,
@@ -3817,6 +4084,11 @@ class TestLightweightAgentEngine:
             credentials=_TEST_CREDENTIALS,
             staging_bucket=_TEST_STAGING_BUCKET,
         )
+
+
+def _call_counts(*mocks) -> List[int]:
+    """Module-scoped mocks outlive a test, so compare counts, not assert_not_called."""
+    return [each_mock.call_count for each_mock in mocks]
 
 
 def _generate_agent_engine_to_update() -> "agent_engines.AgentEngine":

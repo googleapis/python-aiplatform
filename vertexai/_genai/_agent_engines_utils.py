@@ -50,6 +50,9 @@ import urllib.parse
 import proto
 
 from google.api_core import exceptions
+from agentplatform._genai import (
+    _runtimes_utils as _agentplatform_runtimes_utils,
+)
 from google.genai import errors as google_genai_errors
 from google.genai import types as google_genai_types
 from google.protobuf import struct_pb2
@@ -2268,6 +2271,21 @@ def _add_telemetry_enablement_env(
         return env_vars
 
     return env_vars | env_to_add
+
+
+# Shared with agentplatform._genai._runtimes_utils so both public SDK surfaces
+# validate against a single reserved-name implementation.
+_RESERVED_ENV_VAR_PREFIX = _agentplatform_runtimes_utils._RESERVED_ENV_VAR_PREFIX
+_RESERVED_X_GOOGLE_ENV_VAR_PREFIX = (
+    _agentplatform_runtimes_utils._RESERVED_X_GOOGLE_ENV_VAR_PREFIX
+)
+_ALLOWED_RESERVED_PREFIX_ENV_VAR_NAMES = (
+    _agentplatform_runtimes_utils._ALLOWED_RESERVED_PREFIX_ENV_VAR_NAMES
+)
+_RESERVED_ENV_VAR_NAMES = _agentplatform_runtimes_utils._RESERVED_ENV_VAR_NAMES
+_validate_env_var_names_or_raise = (
+    _agentplatform_runtimes_utils._validate_env_var_names_or_raise
+)
 
 
 def _serialize_agent_card_to_dict(card: Any) -> Optional[Dict[str, Any]]:

@@ -2324,6 +2324,8 @@ class Runtimes(_api_module.BaseModule):
         update_masks = []
         if mode not in ["create", "update"]:
             raise ValueError(f"Unsupported mode: {mode}")
+        if isinstance(env_vars, dict):
+            _runtimes_utils._validate_env_var_names_or_raise(env_vars.keys())
         if agent is None:
             if requirements is not None:
                 raise ValueError("requirements must be None if agent is None.")

@@ -36,6 +36,7 @@ from typing import (
     Callable,
     Coroutine,
     Dict,
+    Iterable,
     Iterator,
     List,
     Mapping,
@@ -2211,6 +2212,68 @@ def _add_telemetry_enablement_env(
         return env_vars
 
     return env_vars | env_to_add
+
+
+# Mirrors the Agent Engine service's reserved environment variable names, so
+# that a reserved name is rejected before the agent is packaged and uploaded.
+_RESERVED_ENV_VAR_PREFIX = "GOOGLE_CLOUD_AGENT_ENGINE"
+_RESERVED_X_GOOGLE_ENV_VAR_PREFIX = "X_GOOGLE_"
+_ALLOWED_RESERVED_PREFIX_ENV_VAR_NAMES = frozenset(
+    {
+        "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY",
+        "GOOGLE_CLOUD_AGENT_ENGINE_RUN_SYNC_IN_THREADPOOL",
+    }
+)
+_RESERVED_ENV_VAR_NAMES = frozenset(
+    {
+        "GOOGLE_CLOUD_QUOTA_PROJECT",
+        "GOOGLE_CLOUD_PROJECT",
+        "EXTENSION_APP_FILE",
+        "PORT",
+        "K_SERVICE",
+        "K_REVISION",
+        "K_CONFIGURATION",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+    }
+)
+
+
+def _validate_env_var_names_or_raise(env_var_names: Iterable[Any]) -> None:
+    """Validates that none of the environment variable names are reserved.
+
+    Non-string entries are skipped here so downstream type checks raise the
+    existing TypeError instead of an AttributeError.
+
+    Args:
+        env_var_names: The environment variable names provided by the caller.
+
+    Raises:
+        ValueError: If a name is reserved, or uses a reserved prefix.
+    """
+
+    for name in env_var_names:
+        if not isinstance(name, str):
+            continue
+        if (
+            name.startswith(_RESERVED_ENV_VAR_PREFIX)
+            and name not in _ALLOWED_RESERVED_PREFIX_ENV_VAR_NAMES
+        ):
+            raise ValueError(
+                f"Environment variable name {name!r} uses the reserved prefix"
+                f" {_RESERVED_ENV_VAR_PREFIX!r}. Please rename the variable in"
+                " `env_vars`."
+            )
+        if name in _RESERVED_ENV_VAR_NAMES:
+            raise ValueError(
+                f"Environment variable name {name!r} is reserved. Please rename"
+                " the variable in `env_vars`."
+            )
+        if name.startswith(_RESERVED_X_GOOGLE_ENV_VAR_PREFIX):
+            raise ValueError(
+                f"Environment variable name {name!r} uses the reserved prefix"
+                f" {_RESERVED_X_GOOGLE_ENV_VAR_PREFIX!r}, which is for internal"
+                " use only. Please rename the variable in `env_vars`."
+            )
 
 
 def _dataclass_to_dict_or_raise(obj: Any) -> Dict[str, Any]:

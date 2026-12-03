@@ -2883,6 +2883,111 @@ class TestRuntime:
                 None,
             )
 
+    @mock.patch.object(_runtimes_utils, "_prepare")
+    @mock.patch.object(_runtimes_utils, "_await_operation")
+    @mock.patch.object(
+        _runtimes_utils,
+        "_get_reasoning_engine_id",
+        return_value=_TEST_RESOURCE_ID,
+    )
+    def test_create_runtime_with_location_env_var(
+        self,
+        mock_get_reasoning_engine_id,
+        mock_await_operation,
+        mock_prepare,
+    ):
+        mock_await_operation.return_value = _genai_types.RuntimeOperation(
+            response=_genai_types.ReasoningEngine(
+                name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                spec=_TEST_AGENT_ENGINE_SPEC,
+            )
+        )
+        with mock.patch.object(
+            self.client.runtimes._api_client, "request"
+        ) as request_mock:
+            request_mock.return_value = genai_types.HttpResponse(body="")
+            self.client.runtimes.create(
+                agent=self.test_agent,
+                config=_genai_types.AgentRuntimeConfig(
+                    display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                    staging_bucket=_TEST_STAGING_BUCKET,
+                    # Not reserved: the service defaults it, but honors a value.
+                    env_vars={"GOOGLE_CLOUD_LOCATION": _TEST_LOCATION},
+                ),
+            )
+            deployment_spec = request_mock.call_args[0][2]["spec"]["deployment_spec"]
+            assert {
+                "name": "GOOGLE_CLOUD_LOCATION",
+                "value": _TEST_LOCATION,
+            } in deployment_spec["env"]
+
+    @mock.patch.object(_runtimes_utils, "_prepare")
+    @mock.patch.object(_runtimes_utils, "_await_operation")
+    @mock.patch.object(
+        _runtimes_utils,
+        "_get_reasoning_engine_id",
+        return_value=_TEST_RESOURCE_ID,
+    )
+    def test_create_runtime_adk_injects_reserved_telemetry_env_var(
+        self,
+        mock_get_reasoning_engine_id,
+        mock_await_operation,
+        mock_prepare,
+    ):
+        mock_await_operation.return_value = _genai_types.RuntimeOperation(
+            response=_genai_types.ReasoningEngine(
+                name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                spec=_TEST_AGENT_ENGINE_SPEC,
+            )
+        )
+        with mock.patch.object(
+            self.client.runtimes._api_client, "request"
+        ) as request_mock:
+            request_mock.return_value = genai_types.HttpResponse(body="")
+            # Verifies ADK telemetry injection succeeds without raising and adds
+            # the allowlisted telemetry variable.
+            self.client.runtimes.create(
+                agent=self.test_agent,
+                config=_genai_types.AgentRuntimeConfig(
+                    display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                    staging_bucket=_TEST_STAGING_BUCKET,
+                    agent_framework=_TEST_AGENT_FRAMEWORK,
+                ),
+            )
+            deployment_spec = request_mock.call_args[0][2]["spec"]["deployment_spec"]
+            assert {
+                "name": GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY,
+                "value": "unspecified",
+            } in deployment_spec["env"]
+
+    def test_create_runtime_adk_rejects_reserved_env_var_before_telemetry_injection(
+        self,
+    ):
+        # Proves reserved-name validation runs on the caller's input before
+        # ADK telemetry injection.
+        with mock.patch.object(
+            _runtimes_utils, "_add_telemetry_enablement_env"
+        ) as add_telemetry_mock:
+            with mock.patch.object(_runtimes_utils, "_prepare") as mock_prepare:
+                with mock.patch.object(
+                    self.client.runtimes._api_client, "request"
+                ) as request_mock:
+                    with pytest.raises(
+                        ValueError, match="GOOGLE_CLOUD_PROJECT.*is reserved"
+                    ):
+                        self.client.runtimes.create(
+                            agent=self.test_agent,
+                            config=_genai_types.AgentRuntimeConfig(
+                                display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                                staging_bucket=_TEST_STAGING_BUCKET,
+                                agent_framework=_TEST_AGENT_FRAMEWORK,
+                                env_vars={"GOOGLE_CLOUD_PROJECT": "test-value"},
+                            ),
+                        )
+                    add_telemetry_mock.assert_not_called()
+                    mock_prepare.assert_not_called()
+                    request_mock.assert_not_called()
+
     @mock.patch.object(runtimes.Runtimes, "_create_config")
     @mock.patch.object(_runtimes_utils, "_await_operation")
     @mock.patch.object(
@@ -4904,6 +5009,119 @@ class TestRuntimeErrors:
                 )
 
     @pytest.mark.parametrize(
+        "env_vars,expected_error",
+        [
+            (
+                {"GOOGLE_CLOUD_PROJECT": "test-value"},
+                "GOOGLE_CLOUD_PROJECT.*is reserved",
+            ),
+            (
+                {"GOOGLE_CLOUD_AGENT_ENGINE_FOO": "test-value"},
+                "GOOGLE_CLOUD_AGENT_ENGINE_FOO.*reserved prefix",
+            ),
+            ({"X_GOOGLE_FOO": "test-value"}, "X_GOOGLE_FOO.*reserved prefix"),
+            # A reserved name is reserved for secret_env too.
+            (
+                {
+                    "K_SERVICE": {
+                        "secret": "TEST_SECRET_NAME_1",
+                        "version": "TEST_SECRET_VERSION_1",
+                    }
+                },
+                "K_SERVICE.*is reserved",
+            ),
+        ],
+    )
+    def test_create_runtime_with_reserved_env_var(self, env_vars, expected_error):
+        with mock.patch.object(_runtimes_utils, "_prepare") as mock_prepare:
+            with mock.patch.object(
+                self.client.runtimes._api_client, "request"
+            ) as request_mock:
+                with pytest.raises(ValueError, match=expected_error):
+                    self.client.runtimes.create(
+                        agent=self.test_agent,
+                        config=_genai_types.AgentRuntimeConfig(
+                            display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                            staging_bucket=_TEST_STAGING_BUCKET,
+                            env_vars=env_vars,
+                        ),
+                    )
+                mock_prepare.assert_not_called()
+                request_mock.assert_not_called()
+
+    def test_update_runtime_with_reserved_env_var(self):
+        with mock.patch.object(_runtimes_utils, "_prepare") as mock_prepare:
+            with mock.patch.object(
+                self.client.runtimes._api_client, "request"
+            ) as request_mock:
+                with pytest.raises(ValueError, match="PORT.*is reserved"):
+                    self.client.runtimes.update(
+                        name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                        agent=self.test_agent,
+                        config=_genai_types.AgentRuntimeConfig(
+                            staging_bucket=_TEST_STAGING_BUCKET,
+                            env_vars={"PORT": "8080"},
+                        ),
+                    )
+                mock_prepare.assert_not_called()
+                request_mock.assert_not_called()
+
+    @mock.patch.object(_runtimes_utils, "_create_base64_encoded_tarball")
+    def test_create_runtime_source_packages_with_reserved_env_var(
+        self, mock_create_base64_encoded_tarball
+    ):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            test_file_path = os.path.join(tmpdir, "test_file.txt")
+            with open(test_file_path, "w") as f:
+                f.write("test content")
+            with mock.patch.object(
+                self.client.runtimes._api_client, "request"
+            ) as request_mock:
+                with pytest.raises(ValueError, match="K_REVISION.*is reserved"):
+                    self.client.runtimes.create(
+                        config=_genai_types.AgentRuntimeConfig(
+                            display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                            source_packages=[test_file_path],
+                            entrypoint_module="main",
+                            entrypoint_object="app",
+                            env_vars={"K_REVISION": "test-value"},
+                        ),
+                    )
+                # source_packages is inlined as a tarball rather than uploaded,
+                # so the invariant here is that nothing is packaged or sent.
+                mock_create_base64_encoded_tarball.assert_not_called()
+                request_mock.assert_not_called()
+
+    def test_create_runtime_container_spec_with_reserved_env_var(self):
+        with mock.patch.object(
+            self.client.runtimes._api_client, "request"
+        ) as request_mock:
+            with pytest.raises(ValueError, match="X_GOOGLE_FOO.*reserved prefix"):
+                self.client.runtimes.create(
+                    config=_genai_types.AgentRuntimeConfig(
+                        display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                        container_spec={"image_uri": "gcr.io/test-project/test-image"},
+                        env_vars={"X_GOOGLE_FOO": "test-value"},
+                    ),
+                )
+            request_mock.assert_not_called()
+
+    @mock.patch.object(_runtimes_utils, "_prepare")
+    def test_create_runtime_with_non_dict_env_vars(self, mock_prepare):
+        # A list is not a supported shape here, and must keep raising TypeError
+        # from downstream deployment-spec validation rather than being treated
+        # as a sequence of names.
+        with pytest.raises(TypeError, match="env_vars must be a dict"):
+            self.client.runtimes.create(
+                agent=self.test_agent,
+                config=_genai_types.AgentRuntimeConfig(
+                    display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                    staging_bucket=_TEST_STAGING_BUCKET,
+                    env_vars=["PORT"],
+                ),
+            )
+
+    @pytest.mark.parametrize(
         "test_case_name, test_operation_schemas, want_log_output",
         [
             (
@@ -5056,6 +5274,46 @@ class TestAsyncRuntime:
 
     def teardown_method(self):
         initializer.global_pool.shutdown(wait=True)
+
+    @mock.patch.object(_runtimes_utils, "_prepare")
+    def test_create_runtime_with_reserved_env_var(self, mock_prepare):
+        with mock.patch.object(
+            self.client.aio.runtimes._api_client, "async_request"
+        ) as request_mock:
+            with pytest.raises(
+                ValueError, match="GOOGLE_CLOUD_PROJECT.*is reserved"
+            ):
+                asyncio.run(
+                    self.client.aio.runtimes.create(
+                        agent=self.test_agent,
+                        config=_genai_types.AgentRuntimeConfig(
+                            display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                            staging_bucket=_TEST_STAGING_BUCKET,
+                            env_vars={"GOOGLE_CLOUD_PROJECT": "test-value"},
+                        ),
+                    )
+                )
+            mock_prepare.assert_not_called()
+            request_mock.assert_not_called()
+
+    @mock.patch.object(_runtimes_utils, "_prepare")
+    def test_update_runtime_with_reserved_env_var(self, mock_prepare):
+        with mock.patch.object(
+            self.client.aio.runtimes._api_client, "async_request"
+        ) as request_mock:
+            with pytest.raises(ValueError, match="X_GOOGLE_FOO.*reserved prefix"):
+                asyncio.run(
+                    self.client.aio.runtimes.update(
+                        name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                        agent=self.test_agent,
+                        config=_genai_types.AgentRuntimeConfig(
+                            staging_bucket=_TEST_STAGING_BUCKET,
+                            env_vars={"X_GOOGLE_FOO": "test-value"},
+                        ),
+                    )
+                )
+            mock_prepare.assert_not_called()
+            request_mock.assert_not_called()
 
     def test_get_runtime(self):
         with mock.patch.object(

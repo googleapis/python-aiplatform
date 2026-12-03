@@ -563,6 +563,9 @@ class AgentEngine(base.VertexAiResourceNounWithFutureManager):
             identity_type=identity_type,
             service_account=service_account,
         )
+        _agent_engines_utils._validate_env_var_names_or_raise(
+            _get_env_var_names(env_vars)
+        )
         gcs_dir_name = gcs_dir_name or _DEFAULT_GCS_DIR_NAME
         staging_bucket = initializer.global_config.staging_bucket
 
@@ -841,6 +844,9 @@ class AgentEngine(base.VertexAiResourceNounWithFutureManager):
         staging_bucket = _validate_staging_bucket_or_raise(staging_bucket)
         historical_operation_schemas = self.operation_schemas()
         gcs_dir_name = gcs_dir_name or _DEFAULT_GCS_DIR_NAME
+        _agent_engines_utils._validate_env_var_names_or_raise(
+            _get_env_var_names(env_vars)
+        )
 
         # Validate the arguments.
         if not any(
@@ -1250,6 +1256,14 @@ def _add_telemetry_enablement_env(*, env_vars: EnvVars) -> EnvVars:
     raise TypeError(
         f"env_vars must be a list, tuple or a dict, but got {type(env_vars)}."
     )
+
+
+def _get_env_var_names(env_vars: EnvVars) -> List[Any]:
+    """Returns the env var names in `env_vars`, for the shapes that have them."""
+    # Any other shape is rejected later by _generate_deployment_spec_or_raise.
+    if isinstance(env_vars, (dict, list, tuple)):
+        return list(env_vars)
+    return []
 
 
 def _validate_requirements_or_raise(
