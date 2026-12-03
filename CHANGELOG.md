@@ -1,5 +1,51 @@
 # Changelog
 
+## [2.11.0](https://github.com/googleapis/python-aiplatform/compare/v2.10.0...v2.11.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* Restrict `AG2Agent.query` to its declared arguments.
+
+### Features
+
+* Add AI content detection support ([d3b5178](https://github.com/googleapis/python-aiplatform/commit/d3b51788809d244c8b090ef349356e7af7b80dda))
+* GenAI Client(evals) - Add get_import_evaluation_set_operation to poll an evaluation set import ([5f33314](https://github.com/googleapis/python-aiplatform/commit/5f33314b8afacd02b390ad9c1bbf9fbd10101a94))
+* GenAI Client(evals) - Add Harbor dataset and task types to evaluation sets and items ([b90054b](https://github.com/googleapis/python-aiplatform/commit/b90054b377ba75bc0e361e7484654924758a8fd0))
+* GenAI Client(evals) - Support Harbor datasets and import modes in import_evaluation_set ([bbeab40](https://github.com/googleapis/python-aiplatform/commit/bbeab40a514a08e03d03d75b72f369df4c48bc89))
+* Support claude-sdk and openai-sdk as agent_framework values ([0d06645](https://github.com/googleapis/python-aiplatform/commit/0d066456e0f880411ceb70d5640beeb9d0239166))
+* Support server-side tool invocations on Gemini Enterprise API ([19c5df6](https://github.com/googleapis/python-aiplatform/commit/19c5df65cab9b28def1474f11be384fb2c2c688f))
+
+
+### Bug Fixes
+
+* **agentplatform:** Normalize whole-number float artifact versions to int in AdkApp ([57e53b4](https://github.com/googleapis/python-aiplatform/commit/57e53b45530ad9619f54bbb7d2e3e3884384c74d))
+* Canonicalize A2A agent card interfaces and pin outbound credentials to target origin ([0c72d10](https://github.com/googleapis/python-aiplatform/commit/0c72d10eb73418142b1879f49eb225f55c38bfbe))
+* Fall back when google-cloud-aiplatform is absent in ADK helpers. ([8409dfa](https://github.com/googleapis/python-aiplatform/commit/8409dfa98fc79fa0214be52c73509ad86bae2caa))
+* GenAI Client(evals) - Resolve RubricMetric.FINAL_RESPONSE_QUALITY to final_response_quality_v2 by default ([0baa7b2](https://github.com/googleapis/python-aiplatform/commit/0baa7b2d307a17f360f34323ed9453db7ce784fd))
+* GenAI Client(evals) - Send SessionInput.state as session_state in create_evaluation_run ([41d1c16](https://github.com/googleapis/python-aiplatform/commit/41d1c1610af537e1540e10a173e22f90a26c00e8))
+* Launch Prompt Optimizer jobs on the builtin-algorithm/apd image ([a505a3d](https://github.com/googleapis/python-aiplatform/commit/a505a3de0eacf624ade959db843b66dc26a1bfd3))
+* Make httpx an optional import so Agent Engine modules load when httpx is not installed ([e87ca39](https://github.com/googleapis/python-aiplatform/commit/e87ca393ca578a3cf4d0f608806fd9bb5b8ee4da))
+* Make service_account and service_account_project_number optional in PromptOptimizerConfig ([68f636e](https://github.com/googleapis/python-aiplatform/commit/68f636e1f8be64a747b23e8e3001f636ae8f22e2))
+* Raise API errors on mid-stream Agent Engine stream_query error frames ([99fd15c](https://github.com/googleapis/python-aiplatform/commit/99fd15c9bbf0d4b38100377fd50fb45f0bd87ff0))
+* Raise background task errors reliably from wait() ([8c47418](https://github.com/googleapis/python-aiplatform/commit/8c474189f813105f512e782beb477870a7d4533b))
+* Reject reserved environment variable names before the agent is uploaded ([0d97bfe](https://github.com/googleapis/python-aiplatform/commit/0d97bfe31fca711372c0e9a21ce318a7babe6a78))
+* Restrict `AG2Agent.query` to its declared arguments. ([acaa5a1](https://github.com/googleapis/python-aiplatform/commit/acaa5a1e6e86b0d6a6195eac922ef2c68f948ede))
+* Rewrite module paths in A2A unit tests for GitHub export ([77a2ba1](https://github.com/googleapis/python-aiplatform/commit/77a2ba15d7e5659e475240fc2281005a1015b70a))
+* Validate `user_id` and fetch canonical sessions in `AdkApp`. ([10e9927](https://github.com/googleapis/python-aiplatform/commit/10e9927db164dfffe1922c2d96ec05eae0df8023))
+
+
+### Documentation
+
+* Document LLM Parser supported models and locations for RAG Engine ([c3c7566](https://github.com/googleapis/python-aiplatform/commit/c3c7566bfd501986836d34298797dd6c8c27588f))
+* Update Agent Engine secret_env and runtime identity security guidance ([f1068d9](https://github.com/googleapis/python-aiplatform/commit/f1068d9ed22cb1468b6ae588b8e2d0a61826507e))
+* Update the new brand name ([5118cf4](https://github.com/googleapis/python-aiplatform/commit/5118cf44b378bf63678b19ffaf8c9ab57fd0ddeb))
+
+
+### Miscellaneous Chores
+
+* Release 2.11.0 ([a291dee](https://github.com/googleapis/python-aiplatform/commit/a291deeae2520e3cb6afaeeeb9da4598b83a88c3))
+
 ## [2.10.0](https://github.com/googleapis/python-aiplatform/compare/v2.9.0...v2.10.0) (2026-11-17)
 
 

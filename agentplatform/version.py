@@ -14,4 +14,4 @@
 #
 """Version file for agentplatform."""
 
-__version__ = "2.10.0"
+__version__ = "2.11.0"
