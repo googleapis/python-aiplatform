@@ -1700,6 +1700,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     },
                     {
                         "method": "post",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:cancel",
+                    },
+                    {
+                        "method": "post",
                         "uri": "/ui/{name=projects/*/locations/*/specialistPools/*/operations/*}:cancel",
                     },
                     {
@@ -1856,6 +1860,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     },
                     {
                         "method": "post",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:cancel",
+                    },
+                    {
+                        "method": "post",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}:cancel",
                     },
                     {
@@ -1897,6 +1905,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     {
                         "method": "post",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}:cancel",
+                    },
+                    {
+                        "method": "post",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}:cancel",
                     },
                 ],
                 "google.longrunning.Operations.DeleteOperation": [
@@ -2055,6 +2067,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     {
                         "method": "delete",
                         "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}",
+                    },
+                    {
+                        "method": "delete",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
                     },
                     {
                         "method": "delete",
@@ -2230,6 +2246,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     },
                     {
                         "method": "delete",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
+                    },
+                    {
+                        "method": "delete",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}",
                     },
                     {
@@ -2291,6 +2311,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     {
                         "method": "delete",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}",
+                    },
+                    {
+                        "method": "delete",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}",
                     },
                 ],
                 "google.longrunning.Operations.GetOperation": [
@@ -2461,6 +2485,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     {
                         "method": "get",
                         "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}",
+                    },
+                    {
+                        "method": "get",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
                     },
                     {
                         "method": "get",
@@ -2636,6 +2664,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     },
                     {
                         "method": "get",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
+                    },
+                    {
+                        "method": "get",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}",
                     },
                     {
@@ -2697,6 +2729,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     {
                         "method": "get",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}",
+                    },
+                    {
+                        "method": "get",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}",
                     },
                 ],
                 "google.longrunning.Operations.ListOperations": [
@@ -2866,6 +2902,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     },
                     {
                         "method": "get",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*}/operations",
+                    },
+                    {
+                        "method": "get",
                         "uri": "/ui/{name=projects/*/locations/*/specialistPools/*}/operations",
                     },
                     {
@@ -3026,6 +3066,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     },
                     {
                         "method": "get",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*}/operations",
+                    },
+                    {
+                        "method": "get",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*}/operations",
                     },
                     {
@@ -3099,6 +3143,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     {
                         "method": "get",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*}/operations",
+                    },
+                    {
+                        "method": "get",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*}/operations",
                     },
                 ],
                 "google.longrunning.Operations.WaitOperation": [
@@ -3261,6 +3309,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     {
                         "method": "post",
                         "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}:wait",
+                    },
+                    {
+                        "method": "post",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:wait",
                     },
                     {
                         "method": "post",
@@ -3436,6 +3488,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     },
                     {
                         "method": "post",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:wait",
+                    },
+                    {
+                        "method": "post",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}:wait",
                     },
                     {
@@ -3497,6 +3553,10 @@ class AsyncGenAiTuningServiceRestTransport(_BaseGenAiTuningServiceRestTransport)
                     {
                         "method": "post",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}:wait",
+                    },
+                    {
+                        "method": "post",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}:wait",
                     },
                 ],
             }

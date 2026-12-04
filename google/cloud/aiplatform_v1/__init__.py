@@ -55,6 +55,7 @@ __lazy_modules__ = {
     "google.cloud.aiplatform_v1.services.reasoning_engine_execution_service",
     "google.cloud.aiplatform_v1.services.reasoning_engine_service",
     "google.cloud.aiplatform_v1.services.schedule_service",
+    "google.cloud.aiplatform_v1.services.semantic_governance_policy_service",
     "google.cloud.aiplatform_v1.services.session_service",
     "google.cloud.aiplatform_v1.services.specialist_pool_service",
     "google.cloud.aiplatform_v1.services.tensorboard_service",
@@ -162,6 +163,7 @@ __lazy_modules__ = {
     "google.cloud.aiplatform_v1.types.saved_query",
     "google.cloud.aiplatform_v1.types.schedule",
     "google.cloud.aiplatform_v1.types.schedule_service",
+    "google.cloud.aiplatform_v1.types.semantic_governance_policy_service",
     "google.cloud.aiplatform_v1.types.service_networking",
     "google.cloud.aiplatform_v1.types.session",
     "google.cloud.aiplatform_v1.types.session_service",
@@ -265,6 +267,12 @@ from .services.reasoning_engine_service import ReasoningEngineServiceClient
 from .services.reasoning_engine_service import ReasoningEngineServiceAsyncClient
 from .services.schedule_service import ScheduleServiceClient
 from .services.schedule_service import ScheduleServiceAsyncClient
+from .services.semantic_governance_policy_service import (
+    SemanticGovernancePolicyServiceClient,
+)
+from .services.semantic_governance_policy_service import (
+    SemanticGovernancePolicyServiceAsyncClient,
+)
 from .services.session_service import SessionServiceClient
 from .services.session_service import SessionServiceAsyncClient
 from .services.specialist_pool_service import SpecialistPoolServiceClient
@@ -1140,6 +1148,33 @@ from .types.schedule_service import ListSchedulesResponse
 from .types.schedule_service import PauseScheduleRequest
 from .types.schedule_service import ResumeScheduleRequest
 from .types.schedule_service import UpdateScheduleRequest
+from .types.semantic_governance_policy_service import AgentResponseCustomization
+from .types.semantic_governance_policy_service import (
+    CreateSemanticGovernancePolicyOperationMetadata,
+)
+from .types.semantic_governance_policy_service import (
+    CreateSemanticGovernancePolicyRequest,
+)
+from .types.semantic_governance_policy_service import (
+    DeleteSemanticGovernancePolicyOperationMetadata,
+)
+from .types.semantic_governance_policy_service import (
+    DeleteSemanticGovernancePolicyRequest,
+)
+from .types.semantic_governance_policy_service import GetSemanticGovernancePolicyRequest
+from .types.semantic_governance_policy_service import (
+    ListSemanticGovernancePoliciesRequest,
+)
+from .types.semantic_governance_policy_service import (
+    ListSemanticGovernancePoliciesResponse,
+)
+from .types.semantic_governance_policy_service import SemanticGovernancePolicy
+from .types.semantic_governance_policy_service import (
+    UpdateSemanticGovernancePolicyOperationMetadata,
+)
+from .types.semantic_governance_policy_service import (
+    UpdateSemanticGovernancePolicyRequest,
+)
 from .types.service_networking import DnsPeeringConfig
 from .types.service_networking import PrivateServiceConnectConfig
 from .types.service_networking import PscAutomatedEndpoints
@@ -1386,6 +1421,7 @@ __all__ = (
     "ReasoningEngineExecutionServiceAsyncClient",
     "ReasoningEngineServiceAsyncClient",
     "ScheduleServiceAsyncClient",
+    "SemanticGovernancePolicyServiceAsyncClient",
     "SessionServiceAsyncClient",
     "SpecialistPoolServiceAsyncClient",
     "TensorboardServiceAsyncClient",
@@ -1404,6 +1440,7 @@ __all__ = (
     "AgentAnomalyDetectionScope",
     "AgentAnomalyDetectionServiceClient",
     "AgentResource",
+    "AgentResponseCustomization",
     "AggregateAnalyzedSessionsRequest",
     "AggregateAnalyzedSessionsResponse",
     "AggregationOutput",
@@ -1574,6 +1611,8 @@ __all__ = (
     "CreateReasoningEngineRequest",
     "CreateRegistryFeatureOperationMetadata",
     "CreateScheduleRequest",
+    "CreateSemanticGovernancePolicyOperationMetadata",
+    "CreateSemanticGovernancePolicyRequest",
     "CreateSessionOperationMetadata",
     "CreateSessionRequest",
     "CreateSpecialistPoolOperationMetadata",
@@ -1643,6 +1682,8 @@ __all__ = (
     "DeleteReasoningEngineRequest",
     "DeleteSavedQueryRequest",
     "DeleteScheduleRequest",
+    "DeleteSemanticGovernancePolicyOperationMetadata",
+    "DeleteSemanticGovernancePolicyRequest",
     "DeleteSessionRequest",
     "DeleteSpecialistPoolRequest",
     "DeleteStudyRequest",
@@ -1843,6 +1884,7 @@ __all__ = (
     "GetRagFileRequest",
     "GetReasoningEngineRequest",
     "GetScheduleRequest",
+    "GetSemanticGovernancePolicyRequest",
     "GetSessionRequest",
     "GetSpecialistPoolRequest",
     "GetStudyRequest",
@@ -1993,6 +2035,8 @@ __all__ = (
     "ListSavedQueriesResponse",
     "ListSchedulesRequest",
     "ListSchedulesResponse",
+    "ListSemanticGovernancePoliciesRequest",
+    "ListSemanticGovernancePoliciesResponse",
     "ListSessionsRequest",
     "ListSessionsResponse",
     "ListSpecialistPoolsRequest",
@@ -2265,6 +2309,8 @@ __all__ = (
     "SecretEnvVar",
     "SecretRef",
     "Segment",
+    "SemanticGovernancePolicy",
+    "SemanticGovernancePolicyServiceClient",
     "ServiceAccountSpec",
     "Session",
     "SessionEvent",
@@ -2424,6 +2470,8 @@ __all__ = (
     "UpdateReasoningEngineOperationMetadata",
     "UpdateReasoningEngineRequest",
     "UpdateScheduleRequest",
+    "UpdateSemanticGovernancePolicyOperationMetadata",
+    "UpdateSemanticGovernancePolicyRequest",
     "UpdateSessionRequest",
     "UpdateSpecialistPoolOperationMetadata",
     "UpdateSpecialistPoolRequest",

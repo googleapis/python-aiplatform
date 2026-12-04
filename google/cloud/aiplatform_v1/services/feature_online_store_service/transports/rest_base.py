@@ -571,6 +571,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 },
                 {
                     "method": "post",
+                    "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:cancel",
+                },
+                {
+                    "method": "post",
                     "uri": "/ui/{name=projects/*/locations/*/specialistPools/*/operations/*}:cancel",
                 },
                 {
@@ -727,6 +731,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 },
                 {
                     "method": "post",
+                    "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:cancel",
+                },
+                {
+                    "method": "post",
                     "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}:cancel",
                 },
                 {
@@ -768,6 +776,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 {
                     "method": "post",
                     "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}:cancel",
+                },
+                {
+                    "method": "post",
+                    "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}:cancel",
                 },
             ]
             return http_options
@@ -934,6 +946,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 {
                     "method": "delete",
                     "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}",
+                },
+                {
+                    "method": "delete",
+                    "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
                 },
                 {
                     "method": "delete",
@@ -1109,6 +1125,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 },
                 {
                     "method": "delete",
+                    "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
+                },
+                {
+                    "method": "delete",
                     "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}",
                 },
                 {
@@ -1170,6 +1190,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 {
                     "method": "delete",
                     "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}",
+                },
+                {
+                    "method": "delete",
+                    "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}",
                 },
             ]
             return http_options
@@ -1351,6 +1375,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 },
                 {
                     "method": "get",
+                    "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
+                },
+                {
+                    "method": "get",
                     "uri": "/ui/{name=projects/*/locations/*/specialistPools/*/operations/*}",
                 },
                 {
@@ -1523,6 +1551,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 },
                 {
                     "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
+                },
+                {
+                    "method": "get",
                     "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}",
                 },
                 {
@@ -1584,6 +1616,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 {
                     "method": "get",
                     "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}",
+                },
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}",
                 },
             ]
             return http_options
@@ -1761,6 +1797,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 },
                 {
                     "method": "get",
+                    "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*}/operations",
+                },
+                {
+                    "method": "get",
                     "uri": "/ui/{name=projects/*/locations/*/specialistPools/*}/operations",
                 },
                 {
@@ -1921,6 +1961,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 },
                 {
                     "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*}/operations",
+                },
+                {
+                    "method": "get",
                     "uri": "/v1/{name=projects/*/locations/*/studies/*}/operations",
                 },
                 {
@@ -1994,6 +2038,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 {
                     "method": "get",
                     "uri": "/v1/{name=reasoningEngines/*/sessions/*}/operations",
+                },
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=semanticGovernancePolicies/*}/operations",
                 },
             ]
             return http_options
@@ -2164,6 +2212,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 {
                     "method": "post",
                     "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}:wait",
+                },
+                {
+                    "method": "post",
+                    "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:wait",
                 },
                 {
                     "method": "post",
@@ -2339,6 +2391,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 },
                 {
                     "method": "post",
+                    "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:wait",
+                },
+                {
+                    "method": "post",
                     "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}:wait",
                 },
                 {
@@ -2400,6 +2456,10 @@ class _BaseFeatureOnlineStoreServiceRestTransport(FeatureOnlineStoreServiceTrans
                 {
                     "method": "post",
                     "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}:wait",
+                },
+                {
+                    "method": "post",
+                    "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}:wait",
                 },
             ]
             return http_options

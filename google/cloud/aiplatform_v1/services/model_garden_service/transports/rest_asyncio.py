@@ -1100,6 +1100,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     },
                     {
                         "method": "post",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:cancel",
+                    },
+                    {
+                        "method": "post",
                         "uri": "/ui/{name=projects/*/locations/*/specialistPools/*/operations/*}:cancel",
                     },
                     {
@@ -1256,6 +1260,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     },
                     {
                         "method": "post",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:cancel",
+                    },
+                    {
+                        "method": "post",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}:cancel",
                     },
                     {
@@ -1297,6 +1305,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     {
                         "method": "post",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}:cancel",
+                    },
+                    {
+                        "method": "post",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}:cancel",
                     },
                 ],
                 "google.longrunning.Operations.DeleteOperation": [
@@ -1455,6 +1467,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     {
                         "method": "delete",
                         "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}",
+                    },
+                    {
+                        "method": "delete",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
                     },
                     {
                         "method": "delete",
@@ -1630,6 +1646,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     },
                     {
                         "method": "delete",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
+                    },
+                    {
+                        "method": "delete",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}",
                     },
                     {
@@ -1691,6 +1711,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     {
                         "method": "delete",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}",
+                    },
+                    {
+                        "method": "delete",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}",
                     },
                 ],
                 "google.longrunning.Operations.GetOperation": [
@@ -1861,6 +1885,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     {
                         "method": "get",
                         "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}",
+                    },
+                    {
+                        "method": "get",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
                     },
                     {
                         "method": "get",
@@ -2036,6 +2064,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     },
                     {
                         "method": "get",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
+                    },
+                    {
+                        "method": "get",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}",
                     },
                     {
@@ -2097,6 +2129,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     {
                         "method": "get",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}",
+                    },
+                    {
+                        "method": "get",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}",
                     },
                 ],
                 "google.longrunning.Operations.ListOperations": [
@@ -2266,6 +2302,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     },
                     {
                         "method": "get",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*}/operations",
+                    },
+                    {
+                        "method": "get",
                         "uri": "/ui/{name=projects/*/locations/*/specialistPools/*}/operations",
                     },
                     {
@@ -2426,6 +2466,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     },
                     {
                         "method": "get",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*}/operations",
+                    },
+                    {
+                        "method": "get",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*}/operations",
                     },
                     {
@@ -2499,6 +2543,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     {
                         "method": "get",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*}/operations",
+                    },
+                    {
+                        "method": "get",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*}/operations",
                     },
                 ],
                 "google.longrunning.Operations.WaitOperation": [
@@ -2661,6 +2709,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     {
                         "method": "post",
                         "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}:wait",
+                    },
+                    {
+                        "method": "post",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:wait",
                     },
                     {
                         "method": "post",
@@ -2836,6 +2888,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     },
                     {
                         "method": "post",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:wait",
+                    },
+                    {
+                        "method": "post",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}:wait",
                     },
                     {
@@ -2897,6 +2953,10 @@ class AsyncModelGardenServiceRestTransport(_BaseModelGardenServiceRestTransport)
                     {
                         "method": "post",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}:wait",
+                    },
+                    {
+                        "method": "post",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}:wait",
                     },
                 ],
             }

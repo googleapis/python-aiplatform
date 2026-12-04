@@ -998,6 +998,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     },
                     {
                         "method": "post",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:cancel",
+                    },
+                    {
+                        "method": "post",
                         "uri": "/ui/{name=projects/*/locations/*/specialistPools/*/operations/*}:cancel",
                     },
                     {
@@ -1154,6 +1158,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     },
                     {
                         "method": "post",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:cancel",
+                    },
+                    {
+                        "method": "post",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}:cancel",
                     },
                     {
@@ -1195,6 +1203,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     {
                         "method": "post",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}:cancel",
+                    },
+                    {
+                        "method": "post",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}:cancel",
                     },
                 ],
                 "google.longrunning.Operations.DeleteOperation": [
@@ -1353,6 +1365,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     {
                         "method": "delete",
                         "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}",
+                    },
+                    {
+                        "method": "delete",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
                     },
                     {
                         "method": "delete",
@@ -1528,6 +1544,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     },
                     {
                         "method": "delete",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
+                    },
+                    {
+                        "method": "delete",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}",
                     },
                     {
@@ -1589,6 +1609,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     {
                         "method": "delete",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}",
+                    },
+                    {
+                        "method": "delete",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}",
                     },
                 ],
                 "google.longrunning.Operations.GetOperation": [
@@ -1759,6 +1783,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     {
                         "method": "get",
                         "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}",
+                    },
+                    {
+                        "method": "get",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
                     },
                     {
                         "method": "get",
@@ -1934,6 +1962,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     },
                     {
                         "method": "get",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}",
+                    },
+                    {
+                        "method": "get",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}",
                     },
                     {
@@ -1995,6 +2027,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     {
                         "method": "get",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}",
+                    },
+                    {
+                        "method": "get",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}",
                     },
                 ],
                 "google.longrunning.Operations.ListOperations": [
@@ -2164,6 +2200,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     },
                     {
                         "method": "get",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*}/operations",
+                    },
+                    {
+                        "method": "get",
                         "uri": "/ui/{name=projects/*/locations/*/specialistPools/*}/operations",
                     },
                     {
@@ -2324,6 +2364,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     },
                     {
                         "method": "get",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*}/operations",
+                    },
+                    {
+                        "method": "get",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*}/operations",
                     },
                     {
@@ -2397,6 +2441,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     {
                         "method": "get",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*}/operations",
+                    },
+                    {
+                        "method": "get",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*}/operations",
                     },
                 ],
                 "google.longrunning.Operations.WaitOperation": [
@@ -2559,6 +2607,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     {
                         "method": "post",
                         "uri": "/ui/{name=projects/*/locations/*/schedules/*/operations/*}:wait",
+                    },
+                    {
+                        "method": "post",
+                        "uri": "/ui/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:wait",
                     },
                     {
                         "method": "post",
@@ -2734,6 +2786,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     },
                     {
                         "method": "post",
+                        "uri": "/v1/{name=projects/*/locations/*/semanticGovernancePolicies/*/operations/*}:wait",
+                    },
+                    {
+                        "method": "post",
                         "uri": "/v1/{name=projects/*/locations/*/studies/*/operations/*}:wait",
                     },
                     {
@@ -2795,6 +2851,10 @@ class IndexServiceRestTransport(_BaseIndexServiceRestTransport):
                     {
                         "method": "post",
                         "uri": "/v1/{name=reasoningEngines/*/sessions/*/operations/*}:wait",
+                    },
+                    {
+                        "method": "post",
+                        "uri": "/v1/{name=semanticGovernancePolicies/*/operations/*}:wait",
                     },
                 ],
             }
