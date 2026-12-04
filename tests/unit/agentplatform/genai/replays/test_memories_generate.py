@@ -40,7 +40,7 @@ def test_generate_and_rollback_memories(client):
                 events=[
                     types.GenerateMemoriesRequestDirectContentsSourceEvent(
                         content=genai_types.Content(
-                            role="model",
+                            role="user",
                             parts=[
                                 genai_types.Part(
                                     text="I am a software engineer focusing in security"

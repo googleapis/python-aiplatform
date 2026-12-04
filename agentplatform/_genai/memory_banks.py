@@ -78,6 +78,26 @@ def _CreateMemoryBankRequestParameters_to_vertex(
     return to_object
 
 
+def _CreateMemoryBankResourceRequestParameters_to_vertex(
+    from_object: Union[dict[str, Any], object],
+    parent_object: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    to_object: dict[str, Any] = {}
+    if getv(from_object, ["managed_semantic_memory_config"]) is not None:
+        setv(
+            to_object,
+            ["managedSemanticMemoryConfig"],
+            _ManagedSemanticMemoryConfig_to_vertex(
+                getv(from_object, ["managed_semantic_memory_config"]), to_object
+            ),
+        )
+
+    if getv(from_object, ["config"]) is not None:
+        _CreateMemoryBankConfig_to_vertex(getv(from_object, ["config"]), to_object)
+
+    return to_object
+
+
 def _DeleteMemoryBankRequestParameters_to_vertex(
     from_object: Union[dict[str, Any], object],
     parent_object: Optional[dict[str, Any]] = None,
@@ -222,6 +242,27 @@ def _ListMemoryBanksRequestParameters_to_vertex(
     return to_object
 
 
+def _ListMemoryBanksResponse_from_vertex(
+    from_object: Union[dict[str, Any], object],
+    parent_object: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    to_object: dict[str, Any] = {}
+    if getv(from_object, ["memoryBanks"]) is not None:
+        setv(
+            to_object,
+            ["memory_banks"],
+            [
+                _MemoryBank_from_vertex(item, to_object)
+                for item in getv(from_object, ["memoryBanks"])
+            ],
+        )
+
+    if getv(from_object, ["nextPageToken"]) is not None:
+        setv(to_object, ["next_page_token"], getv(from_object, ["nextPageToken"]))
+
+    return to_object
+
+
 def _ListReasoningEnginesResponse_from_vertex(
     from_object: Union[dict[str, Any], object],
     parent_object: Optional[dict[str, Any]] = None,
@@ -285,6 +326,51 @@ def _ManagedSemanticMemoryConfig_from_vertex(
             [
                 _StructuredMemoryConfig_from_vertex(item, to_object)
                 for item in getv(from_object, ["structuredMemoryConfigs"])
+            ],
+        )
+
+    return to_object
+
+
+def _ManagedSemanticMemoryConfig_to_vertex(
+    from_object: Union[dict[str, Any], object],
+    parent_object: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    to_object: dict[str, Any] = {}
+    if getv(from_object, ["generation_config"]) is not None:
+        setv(to_object, ["generationConfig"], getv(from_object, ["generation_config"]))
+
+    if getv(from_object, ["ttl_config"]) is not None:
+        setv(to_object, ["ttlConfig"], getv(from_object, ["ttl_config"]))
+
+    if getv(from_object, ["disable_memory_revisions"]) is not None:
+        setv(
+            to_object,
+            ["disableMemoryRevisions"],
+            getv(from_object, ["disable_memory_revisions"]),
+        )
+
+    if getv(from_object, ["similarity_search_config"]) is not None:
+        setv(
+            to_object,
+            ["similaritySearchConfig"],
+            getv(from_object, ["similarity_search_config"]),
+        )
+
+    if getv(from_object, ["unstructured_memory_configs"]) is not None:
+        setv(
+            to_object,
+            ["unstructuredMemoryConfigs"],
+            [item for item in getv(from_object, ["unstructured_memory_configs"])],
+        )
+
+    if getv(from_object, ["structured_memory_configs"]) is not None:
+        setv(
+            to_object,
+            ["structuredMemoryConfigs"],
+            [
+                _StructuredMemoryConfig_to_vertex(item, to_object)
+                for item in getv(from_object, ["structured_memory_configs"])
             ],
         )
 
@@ -622,6 +708,29 @@ def _UpdateMemoryBankRequestParameters_to_vertex(
             ["context_spec", "memory_bank_config"],
             _ReasoningEngineContextSpecMemoryBankConfig_to_vertex(
                 getv(from_object, ["memory_bank_config"]), to_object
+            ),
+        )
+
+    if getv(from_object, ["config"]) is not None:
+        _UpdateMemoryBankConfig_to_vertex(getv(from_object, ["config"]), to_object)
+
+    return to_object
+
+
+def _UpdateMemoryBankResourceRequestParameters_to_vertex(
+    from_object: Union[dict[str, Any], object],
+    parent_object: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    to_object: dict[str, Any] = {}
+    if getv(from_object, ["name"]) is not None:
+        setv(to_object, ["_url", "name"], getv(from_object, ["name"]))
+
+    if getv(from_object, ["managed_semantic_memory_config"]) is not None:
+        setv(
+            to_object,
+            ["managedSemanticMemoryConfig"],
+            _ManagedSemanticMemoryConfig_to_vertex(
+                getv(from_object, ["managed_semantic_memory_config"]), to_object
             ),
         )
 
@@ -1161,6 +1270,393 @@ class MemoryBanks(_api_module.BaseModule):
         self._api_client._verify_response(return_value)
         return return_value
 
+    def _create_memory_bank(
+        self,
+        *,
+        managed_semantic_memory_config: Optional[
+            types.ManagedSemanticMemoryConfigOrDict
+        ] = None,
+        config: Optional[types.CreateMemoryBankConfigOrDict] = None,
+    ) -> types.MemoryBankOperation:
+        """
+        Creates a new top-level Memory Bank resource.
+        """
+
+        parameter_model = types._CreateMemoryBankResourceRequestParameters(
+            managed_semantic_memory_config=managed_semantic_memory_config,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _CreateMemoryBankResourceRequestParameters_to_vertex(
+                parameter_model
+            )
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "memoryBanks".format_map(request_url_dict)
+            else:
+                path = "memoryBanks"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = self._api_client.request("post", path, request_dict, http_options)
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        if self._api_client.vertexai:
+            response_dict = _MemoryBankOperation_from_vertex(response_dict)
+
+        return_value = types.MemoryBankOperation._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
+    def _get_memory_bank(
+        self, *, name: str, config: Optional[types.GetMemoryBankConfigOrDict] = None
+    ) -> types.MemoryBank:
+        """
+        Gets a top-level Memory Bank resource.
+        """
+
+        parameter_model = types._GetMemoryBankRequestParameters(
+            name=name,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _GetMemoryBankRequestParameters_to_vertex(parameter_model)
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "{name}".format_map(request_url_dict)
+            else:
+                path = "{name}"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = self._api_client.request("get", path, request_dict, http_options)
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        if self._api_client.vertexai:
+            response_dict = _MemoryBank_from_vertex(response_dict)
+
+        return_value = types.MemoryBank._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
+    def _list_memory_banks(
+        self, *, config: Optional[types.ListMemoryBanksConfigOrDict] = None
+    ) -> types.ListMemoryBanksResponse:
+        """
+        Lists top-level Memory Bank resources.
+        """
+
+        parameter_model = types._ListMemoryBanksRequestParameters(
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _ListMemoryBanksRequestParameters_to_vertex(parameter_model)
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "memoryBanks".format_map(request_url_dict)
+            else:
+                path = "memoryBanks"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = self._api_client.request("get", path, request_dict, http_options)
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        if self._api_client.vertexai:
+            response_dict = _ListMemoryBanksResponse_from_vertex(response_dict)
+
+        return_value = types.ListMemoryBanksResponse._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
+    def _update_memory_bank(
+        self,
+        *,
+        name: str,
+        managed_semantic_memory_config: Optional[
+            types.ManagedSemanticMemoryConfigOrDict
+        ] = None,
+        config: Optional[types.UpdateMemoryBankConfigOrDict] = None,
+    ) -> types.MemoryBankOperation:
+        """
+        Updates a top-level Memory Bank resource.
+        """
+
+        parameter_model = types._UpdateMemoryBankResourceRequestParameters(
+            name=name,
+            managed_semantic_memory_config=managed_semantic_memory_config,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _UpdateMemoryBankResourceRequestParameters_to_vertex(
+                parameter_model
+            )
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "{name}".format_map(request_url_dict)
+            else:
+                path = "{name}"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = self._api_client.request("patch", path, request_dict, http_options)
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        if self._api_client.vertexai:
+            response_dict = _MemoryBankOperation_from_vertex(response_dict)
+
+        return_value = types.MemoryBankOperation._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
+    def _ingest_memory_bank_events(
+        self,
+        *,
+        name: str,
+        stream_id: Optional[str] = None,
+        direct_contents_source: Optional[
+            types.IngestionDirectContentsSourceOrDict
+        ] = None,
+        scope: Optional[dict[str, str]] = None,
+        generation_trigger_config: Optional[
+            types.MemoryGenerationTriggerConfigOrDict
+        ] = None,
+        config: Optional[types.IngestEventsConfigOrDict] = None,
+    ) -> types.MemoryBankIngestEventsOperation:
+        """
+        Ingests events into a top-level Memory Bank resource.
+        """
+
+        parameter_model = types._IngestEventsRequestParameters(
+            name=name,
+            stream_id=stream_id,
+            direct_contents_source=direct_contents_source,
+            scope=scope,
+            generation_trigger_config=generation_trigger_config,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _IngestEventsRequestParameters_to_vertex(parameter_model)
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "{name}:ingestEvents".format_map(request_url_dict)
+            else:
+                path = "{name}:ingestEvents"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = self._api_client.request("post", path, request_dict, http_options)
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        return_value = types.MemoryBankIngestEventsOperation._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
     _memories = None
 
     @property
@@ -1177,15 +1673,21 @@ class MemoryBanks(_api_module.BaseModule):
         ] = None,
         config: Optional[types.CreateMemoryBankConfigOrDict] = None,
     ) -> types.MemoryBank:
-        """Creates a new Memory Bank."""
-        memory_bank_config = (
-            _memory_bank_utils._managed_semantic_memory_config_to_memory_bank_config(
-                managed_semantic_memory_config
-            )
-        )
+        """Creates a new Memory Bank.
 
-        operation = self._create(
-            memory_bank_config=memory_bank_config,
+        Args:
+            managed_semantic_memory_config (ManagedSemanticMemoryConfig):
+                Optional. The configuration for managed memories in the Memory
+                Bank. If not set, the default configuration is used.
+            config (CreateMemoryBankConfig):
+                Optional. Additional configurations for creating the Memory Bank.
+
+        Returns:
+            MemoryBank: The created Memory Bank, named
+            `projects/{project}/locations/{location}/memoryBanks/{id}`.
+        """
+        operation = self._create_memory_bank(
+            managed_semantic_memory_config=managed_semantic_memory_config,
             config=config,
         )
 
@@ -1199,8 +1701,7 @@ class MemoryBanks(_api_module.BaseModule):
             raise RuntimeError(
                 f"Memory Bank creation completed without a response: {operation}"
             )
-        memory_bank = types.MemoryBank(name=operation.response.name)
-        return memory_bank
+        return operation.response
 
     def update(
         self,
@@ -1212,17 +1713,23 @@ class MemoryBanks(_api_module.BaseModule):
         config: Optional[types.UpdateMemoryBankConfigOrDict] = None,
     ) -> types.MemoryBank:
         """Updates a Memory Bank resource."""
-        memory_bank_config = (
-            _memory_bank_utils._managed_semantic_memory_config_to_memory_bank_config(
-                managed_semantic_memory_config
+        is_memory_bank = _memory_bank_utils._is_memory_bank_name(name)
+        if is_memory_bank:
+            operation = self._update_memory_bank(
+                name=name,
+                managed_semantic_memory_config=managed_semantic_memory_config,
+                config=config,
             )
-        )
-
-        operation = self._update(
-            name=name,
-            memory_bank_config=memory_bank_config,
-            config=config,
-        )
+        else:
+            operation = self._update(
+                name=name,
+                memory_bank_config=(
+                    _memory_bank_utils._managed_semantic_memory_config_to_memory_bank_config(
+                        managed_semantic_memory_config
+                    )
+                ),
+                config=config,
+            )
 
         operation = _memory_bank_utils._await_operation(
             operation_name=operation.name,
@@ -1234,8 +1741,11 @@ class MemoryBanks(_api_module.BaseModule):
             raise RuntimeError(
                 f"Memory Bank update completed without a response: {operation}"
             )
-        memory_bank = types.MemoryBank(name=operation.response.name)
-        return memory_bank
+        if is_memory_bank:
+            return operation.response
+        # The Reasoning Engine operation's response is a ReasoningEngine, so only
+        # its name maps onto a MemoryBank.
+        return types.MemoryBank(name=operation.response.name)
 
     def delete(
         self,
@@ -1283,7 +1793,7 @@ class MemoryBanks(_api_module.BaseModule):
         Example usage:
         ```
         client.memory_banks.ingest_events(
-            name="projects/test-project/locations/us-central1/reasoningEngines/test-agent-engine",
+            name="projects/test-project/locations/us-central1/memoryBanks/test-memory-bank",
             scope={"user_id": "test-user-id"},
             direct_contents_source={
                 "events": [
@@ -1307,7 +1817,9 @@ class MemoryBanks(_api_module.BaseModule):
 
         Args:
             name (str):
-                Required. The name of the Memory Bank to ingest events into.
+                Required. The name of the Memory Bank to ingest events into, such
+                as `projects/{project}/locations/{location}/memoryBanks/{id}` or
+                `.../reasoningEngines/{id}`.
             scope (dict[str, str]):
                 Required. The scope of the events to ingest. For example,
                 {"user_id": "123"}.
@@ -1329,7 +1841,12 @@ class MemoryBanks(_api_module.BaseModule):
             config = types.IngestEventsConfig()
         elif isinstance(config, dict):
             config = types.IngestEventsConfig.model_validate(config)
-        operation = self._ingest_events(
+        # The two resources expose IngestEvents on different URLs.
+        if _memory_bank_utils._is_memory_bank_name(name):
+            ingest_fn = self._ingest_memory_bank_events
+        else:
+            ingest_fn = self._ingest_events
+        operation = ingest_fn(
             name=name,
             scope=scope,
             stream_id=stream_id,
@@ -1357,10 +1874,13 @@ class MemoryBanks(_api_module.BaseModule):
 
         Args:
             name (str):
-                Required. A fully-qualified resource name or ID such as
-                "projects/123/locations/us-central1/reasoningEngines/456" or
-                a shortened name such as "reasoningEngines/456".
+                Required. A fully-qualified resource name such as
+                "projects/123/locations/us-central1/memoryBanks/456" or a
+                shortened name such as "memoryBanks/456". Memory Banks backed by a
+                Reasoning Engine ("reasoningEngines/456") are also supported.
         """
+        if _memory_bank_utils._is_memory_bank_name(name):
+            return self._get_memory_bank(name=name, config=config)
         api_resource = self._get(name=name, config=config)
         memory_bank = _memory_bank_utils._reasoning_engine_to_memory_bank(api_resource)
         return memory_bank
@@ -1368,7 +1888,9 @@ class MemoryBanks(_api_module.BaseModule):
     def list(
         self, *, config: Optional[types.ListMemoryBanksConfigOrDict] = None
     ) -> Iterator[types.MemoryBank]:
-        """List all instances of Memory Bank matching the filter.
+        """List all top-level Memory Banks matching the filter.
+
+        Memory Banks that exist only as a Reasoning Engine are not listed.
 
         Example Usage:
 
@@ -1389,19 +1911,10 @@ class MemoryBanks(_api_module.BaseModule):
             Iterable[MemoryBank]: An iterable of Memory Banks matching the filter.
         """
 
-        def transformed_list(*args, **kwargs) -> types.ListMemoryBanksResponse:
-            res = self._list(*args, **kwargs)
-            if getattr(res, "reasoning_engines", None):
-                res.reasoning_engines = [
-                    _memory_bank_utils._reasoning_engine_to_memory_bank(engine)
-                    for engine in res.reasoning_engines
-                ]
-            return res
-
         return Pager(
-            "reasoning_engines",
-            transformed_list,
-            transformed_list(config=config),
+            "memory_banks",
+            self._list_memory_banks,
+            self._list_memory_banks(config=config),
             config,
         )
 
@@ -1950,6 +2463,403 @@ class AsyncMemoryBanks(_api_module.BaseModule):
         self._api_client._verify_response(return_value)
         return return_value
 
+    async def _create_memory_bank(
+        self,
+        *,
+        managed_semantic_memory_config: Optional[
+            types.ManagedSemanticMemoryConfigOrDict
+        ] = None,
+        config: Optional[types.CreateMemoryBankConfigOrDict] = None,
+    ) -> types.MemoryBankOperation:
+        """
+        Creates a new top-level Memory Bank resource.
+        """
+
+        parameter_model = types._CreateMemoryBankResourceRequestParameters(
+            managed_semantic_memory_config=managed_semantic_memory_config,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _CreateMemoryBankResourceRequestParameters_to_vertex(
+                parameter_model
+            )
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "memoryBanks".format_map(request_url_dict)
+            else:
+                path = "memoryBanks"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = await self._api_client.async_request(
+            "post", path, request_dict, http_options
+        )
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        if self._api_client.vertexai:
+            response_dict = _MemoryBankOperation_from_vertex(response_dict)
+
+        return_value = types.MemoryBankOperation._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
+    async def _get_memory_bank(
+        self, *, name: str, config: Optional[types.GetMemoryBankConfigOrDict] = None
+    ) -> types.MemoryBank:
+        """
+        Gets a top-level Memory Bank resource.
+        """
+
+        parameter_model = types._GetMemoryBankRequestParameters(
+            name=name,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _GetMemoryBankRequestParameters_to_vertex(parameter_model)
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "{name}".format_map(request_url_dict)
+            else:
+                path = "{name}"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = await self._api_client.async_request(
+            "get", path, request_dict, http_options
+        )
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        if self._api_client.vertexai:
+            response_dict = _MemoryBank_from_vertex(response_dict)
+
+        return_value = types.MemoryBank._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
+    async def _list_memory_banks(
+        self, *, config: Optional[types.ListMemoryBanksConfigOrDict] = None
+    ) -> types.ListMemoryBanksResponse:
+        """
+        Lists top-level Memory Bank resources.
+        """
+
+        parameter_model = types._ListMemoryBanksRequestParameters(
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _ListMemoryBanksRequestParameters_to_vertex(parameter_model)
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "memoryBanks".format_map(request_url_dict)
+            else:
+                path = "memoryBanks"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = await self._api_client.async_request(
+            "get", path, request_dict, http_options
+        )
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        if self._api_client.vertexai:
+            response_dict = _ListMemoryBanksResponse_from_vertex(response_dict)
+
+        return_value = types.ListMemoryBanksResponse._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
+    async def _update_memory_bank(
+        self,
+        *,
+        name: str,
+        managed_semantic_memory_config: Optional[
+            types.ManagedSemanticMemoryConfigOrDict
+        ] = None,
+        config: Optional[types.UpdateMemoryBankConfigOrDict] = None,
+    ) -> types.MemoryBankOperation:
+        """
+        Updates a top-level Memory Bank resource.
+        """
+
+        parameter_model = types._UpdateMemoryBankResourceRequestParameters(
+            name=name,
+            managed_semantic_memory_config=managed_semantic_memory_config,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _UpdateMemoryBankResourceRequestParameters_to_vertex(
+                parameter_model
+            )
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "{name}".format_map(request_url_dict)
+            else:
+                path = "{name}"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = await self._api_client.async_request(
+            "patch", path, request_dict, http_options
+        )
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        if self._api_client.vertexai:
+            response_dict = _MemoryBankOperation_from_vertex(response_dict)
+
+        return_value = types.MemoryBankOperation._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
+    async def _ingest_memory_bank_events(
+        self,
+        *,
+        name: str,
+        stream_id: Optional[str] = None,
+        direct_contents_source: Optional[
+            types.IngestionDirectContentsSourceOrDict
+        ] = None,
+        scope: Optional[dict[str, str]] = None,
+        generation_trigger_config: Optional[
+            types.MemoryGenerationTriggerConfigOrDict
+        ] = None,
+        config: Optional[types.IngestEventsConfigOrDict] = None,
+    ) -> types.MemoryBankIngestEventsOperation:
+        """
+        Ingests events into a top-level Memory Bank resource.
+        """
+
+        parameter_model = types._IngestEventsRequestParameters(
+            name=name,
+            stream_id=stream_id,
+            direct_contents_source=direct_contents_source,
+            scope=scope,
+            generation_trigger_config=generation_trigger_config,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _IngestEventsRequestParameters_to_vertex(parameter_model)
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "{name}:ingestEvents".format_map(request_url_dict)
+            else:
+                path = "{name}:ingestEvents"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response = await self._api_client.async_request(
+            "post", path, request_dict, http_options
+        )
+
+        response_dict = {} if not response.body else json.loads(response.body)
+
+        return_value = types.MemoryBankIngestEventsOperation._from_response(
+            response=response_dict,
+            kwargs=(
+                {
+                    "config": {
+                        "response_schema": getattr(
+                            parameter_model.config, "response_schema", None
+                        ),
+                        "response_json_schema": getattr(
+                            parameter_model.config, "response_json_schema", None
+                        ),
+                        "include_all_fields": getattr(
+                            parameter_model.config, "include_all_fields", None
+                        ),
+                    }
+                }
+                if getattr(parameter_model, "config", None)
+                else {}
+            ),
+        )
+
+        self._api_client._verify_response(return_value)
+        return return_value
+
     _memories = None
 
     @property
@@ -1966,15 +2876,21 @@ class AsyncMemoryBanks(_api_module.BaseModule):
         ] = None,
         config: Optional[types.CreateMemoryBankConfigOrDict] = None,
     ) -> types.MemoryBank:
-        """Creates a new Memory Bank."""
-        memory_bank_config = (
-            _memory_bank_utils._managed_semantic_memory_config_to_memory_bank_config(
-                managed_semantic_memory_config
-            )
-        )
+        """Creates a new Memory Bank.
 
-        operation = await self._create(
-            memory_bank_config=memory_bank_config,
+        Args:
+            managed_semantic_memory_config (ManagedSemanticMemoryConfig):
+                Optional. The configuration for managed memories in the Memory
+                Bank. If not set, the default configuration is used.
+            config (CreateMemoryBankConfig):
+                Optional. Additional configurations for creating the Memory Bank.
+
+        Returns:
+            MemoryBank: The created Memory Bank, named
+            `projects/{project}/locations/{location}/memoryBanks/{id}`.
+        """
+        operation = await self._create_memory_bank(
+            managed_semantic_memory_config=managed_semantic_memory_config,
             config=config,
         )
 
@@ -1988,8 +2904,7 @@ class AsyncMemoryBanks(_api_module.BaseModule):
             raise RuntimeError(
                 f"Memory Bank creation completed without a response: {operation}"
             )
-        memory_bank = types.MemoryBank(name=operation.response.name)
-        return memory_bank
+        return operation.response
 
     async def update(
         self,
@@ -2001,17 +2916,23 @@ class AsyncMemoryBanks(_api_module.BaseModule):
         config: Optional[types.UpdateMemoryBankConfigOrDict] = None,
     ) -> types.MemoryBank:
         """Updates a Memory Bank."""
-        memory_bank_config = (
-            _memory_bank_utils._managed_semantic_memory_config_to_memory_bank_config(
-                managed_semantic_memory_config
+        is_memory_bank = _memory_bank_utils._is_memory_bank_name(name)
+        if is_memory_bank:
+            operation = await self._update_memory_bank(
+                name=name,
+                managed_semantic_memory_config=managed_semantic_memory_config,
+                config=config,
             )
-        )
-
-        operation = await self._update(
-            name=name,
-            memory_bank_config=memory_bank_config,
-            config=config,
-        )
+        else:
+            operation = await self._update(
+                name=name,
+                memory_bank_config=(
+                    _memory_bank_utils._managed_semantic_memory_config_to_memory_bank_config(
+                        managed_semantic_memory_config
+                    )
+                ),
+                config=config,
+            )
 
         operation = await _memory_bank_utils._await_async_operation(
             operation_name=operation.name,
@@ -2023,8 +2944,11 @@ class AsyncMemoryBanks(_api_module.BaseModule):
             raise RuntimeError(
                 f"Memory Bank update completed without a response: {operation}"
             )
-        memory_bank = types.MemoryBank(name=operation.response.name)
-        return memory_bank
+        if is_memory_bank:
+            return operation.response
+        # The Reasoning Engine operation's response is a ReasoningEngine, so only
+        # its name maps onto a MemoryBank.
+        return types.MemoryBank(name=operation.response.name)
 
     async def delete(
         self,
@@ -2072,7 +2996,7 @@ class AsyncMemoryBanks(_api_module.BaseModule):
         Example usage:
         ```
         await client.aio.memory_banks.ingest_events(
-            name="projects/test-project/locations/us-central1/reasoningEngines/test-agent-engine",
+            name="projects/test-project/locations/us-central1/memoryBanks/test-memory-bank",
             scope={"user_id": "test-user-id"},
             direct_contents_source={
                 "events": [
@@ -2096,7 +3020,9 @@ class AsyncMemoryBanks(_api_module.BaseModule):
 
         Args:
             name (str):
-                Required. The name of the Memory Bank to ingest events into.
+                Required. The name of the Memory Bank to ingest events into, such
+                as `projects/{project}/locations/{location}/memoryBanks/{id}` or
+                `.../reasoningEngines/{id}`.
             scope (dict[str, str]):
                 Required. The scope of the events to ingest. For example,
                 {"user_id": "123"}.
@@ -2118,7 +3044,12 @@ class AsyncMemoryBanks(_api_module.BaseModule):
             config = types.IngestEventsConfig()
         elif isinstance(config, dict):
             config = types.IngestEventsConfig.model_validate(config)
-        operation = await self._ingest_events(
+        # The two resources expose IngestEvents on different URLs.
+        if _memory_bank_utils._is_memory_bank_name(name):
+            ingest_fn = self._ingest_memory_bank_events
+        else:
+            ingest_fn = self._ingest_events
+        operation = await ingest_fn(
             name=name,
             scope=scope,
             stream_id=stream_id,
@@ -2146,10 +3077,13 @@ class AsyncMemoryBanks(_api_module.BaseModule):
 
         Args:
             name (str):
-                Required. A fully-qualified resource name or ID such as
-                "projects/123/locations/us-central1/reasoningEngines/456" or
-                a shortened name such as "reasoningEngines/456".
+                Required. A fully-qualified resource name such as
+                "projects/123/locations/us-central1/memoryBanks/456" or a
+                shortened name such as "memoryBanks/456". Memory Banks backed by a
+                Reasoning Engine ("reasoningEngines/456") are also supported.
         """
+        if _memory_bank_utils._is_memory_bank_name(name):
+            return await self._get_memory_bank(name=name, config=config)
         api_resource = await self._get(name=name, config=config)
         memory_bank = _memory_bank_utils._reasoning_engine_to_memory_bank(api_resource)
         return memory_bank
@@ -2167,7 +3101,9 @@ class AsyncMemoryBanks(_api_module.BaseModule):
     async def list(
         self, *, config: Optional[types.ListMemoryBanksConfigOrDict] = None
     ) -> AsyncIterator[types.MemoryBank]:
-        """List all instances of Memory Bank matching the filter.
+        """List all top-level Memory Banks matching the filter.
+
+        Memory Banks that exist only as a Reasoning Engine are not listed.
 
         Example Usage:
 
@@ -2188,18 +3124,9 @@ class AsyncMemoryBanks(_api_module.BaseModule):
             Iterable[MemoryBank]: An iterable of Memory Banks matching the filter.
         """
 
-        async def transformed_list(*args, **kwargs):
-            res = await self._list(*args, **kwargs)
-            if getattr(res, "reasoning_engines", None):
-                res.reasoning_engines = [
-                    _memory_bank_utils._reasoning_engine_to_memory_bank(engine)
-                    for engine in res.reasoning_engines
-                ]
-            return res
-
         return AsyncPager(
-            "reasoning_engines",
-            transformed_list,
-            await transformed_list(config=config),
+            "memory_banks",
+            self._list_memory_banks,
+            await self._list_memory_banks(config=config),
             config,
         )

@@ -19,6 +19,7 @@ import json
 from unittest import mock
 import google.auth.credentials
 from agentplatform import _genai as genai
+from agentplatform._genai import _memory_bank_utils
 from agentplatform._genai import client as agentplatform_client
 from agentplatform._genai import types as agentplatform_types
 from google.genai import types as genai_types
@@ -29,7 +30,10 @@ LOCATION = "test-location"
 PROJECT = "test-project"
 LOCATION_NAME = f"projects/{PROJECT}/locations/{LOCATION}"
 OPERATION_NAME = "projects/test-project/locations/test-location/operations/op-123"
-MEMORY_BANK_NAME = "projects/test-project/locations/test-location/reasoningEngines/123"
+MEMORY_BANK_NAME = "projects/test-project/locations/test-location/memoryBanks/123"
+REASONING_ENGINE_NAME = (
+    "projects/test-project/locations/test-location/reasoningEngines/123"
+)
 DISPLAY_NAME = "My Test Memory Bank"
 DESCRIPTION = "My Test Memory Bank Description"
 PENDING_OP = {
@@ -39,7 +43,16 @@ PENDING_OP = {
 FINISHED_OP = {
     "name": OPERATION_NAME,
     "done": True,
-    "response": {"name": MEMORY_BANK_NAME},
+    "response": {
+        "name": MEMORY_BANK_NAME,
+        "displayName": DISPLAY_NAME,
+        "description": DESCRIPTION,
+    },
+}
+RE_FINISHED_OP = {
+    "name": OPERATION_NAME,
+    "done": True,
+    "response": {"name": REASONING_ENGINE_NAME},
 }
 
 GENERATION_CONFIG = {
@@ -142,10 +155,9 @@ class TestMemoryBanks:
 
     def test_create_memory_bank_no_config(self, memory_banks_client):
         """Tests the creation of a Memory Bank with no config."""
-        reasoning_engine = {
+        memory_bank_body = {
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
-            "context_spec": {"memory_bank_config": {}},
         }
         with mock.patch.object(
             memory_banks_client._api_client, "request", autospec=True
@@ -167,8 +179,8 @@ class TestMemoryBanks:
                 [
                     mock.call(
                         "post",
-                        "reasoningEngines",
-                        reasoning_engine,
+                        "memoryBanks",
+                        memory_bank_body,
                         None,
                     ),
                     mock.call(
@@ -181,15 +193,15 @@ class TestMemoryBanks:
             )
             assert isinstance(memory_bank, genai.types.MemoryBank)
             assert memory_bank.name == MEMORY_BANK_NAME
+            assert memory_bank.display_name == DISPLAY_NAME
 
     @pytest.mark.asyncio
     async def test_async_create_memory_bank_no_config(self, async_memory_banks_client):
         """Tests the creation of a Memory Bank with no config."""
 
-        reasoning_engine = {
+        memory_bank_body = {
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
-            "context_spec": {"memory_bank_config": {}},
         }
         with mock.patch.object(
             async_memory_banks_client._api_client, "async_request", autospec=True
@@ -211,8 +223,8 @@ class TestMemoryBanks:
                 [
                     mock.call(
                         "post",
-                        "reasoningEngines",
-                        reasoning_engine,
+                        "memoryBanks",
+                        memory_bank_body,
                         None,
                     ),
                     mock.call(
@@ -233,18 +245,16 @@ class TestMemoryBanks:
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
         }
-        reasoning_engine = {
+        memory_bank_body = {
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
-            "context_spec": {
-                "memory_bank_config": {
-                    "generationConfig": GENERATION_CONFIG,
-                    "similaritySearchConfig": SIMILARITY_SEARCH_CONFIG,
-                    "customizationConfigs": UNSTRUCTURED_MEMORY_CONFIGS,
-                    "structuredMemoryConfigs": API_STRUCTURED_MEMORY_SCHEMA_CONFIGS,
-                    "ttlConfig": TTL_CONFIG,
-                    "disableMemoryRevisions": False,
-                }
+            "managedSemanticMemoryConfig": {
+                "generationConfig": GENERATION_CONFIG,
+                "similaritySearchConfig": SIMILARITY_SEARCH_CONFIG,
+                "unstructuredMemoryConfigs": UNSTRUCTURED_MEMORY_CONFIGS,
+                "structuredMemoryConfigs": API_STRUCTURED_MEMORY_SCHEMA_CONFIGS,
+                "ttlConfig": TTL_CONFIG,
+                "disableMemoryRevisions": False,
             },
         }
         with mock.patch.object(
@@ -275,8 +285,8 @@ class TestMemoryBanks:
                 [
                     mock.call(
                         "post",
-                        "reasoningEngines",
-                        reasoning_engine,
+                        "memoryBanks",
+                        memory_bank_body,
                         None,
                     ),
                     mock.call(
@@ -301,18 +311,16 @@ class TestMemoryBanks:
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
         }
-        reasoning_engine = {
+        memory_bank_body = {
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
-            "context_spec": {
-                "memory_bank_config": {
-                    "generationConfig": GENERATION_CONFIG,
-                    "similaritySearchConfig": SIMILARITY_SEARCH_CONFIG,
-                    "customizationConfigs": UNSTRUCTURED_MEMORY_CONFIGS,
-                    "structuredMemoryConfigs": API_STRUCTURED_MEMORY_SCHEMA_CONFIGS,
-                    "ttlConfig": TTL_CONFIG,
-                    "disableMemoryRevisions": False,
-                }
+            "managedSemanticMemoryConfig": {
+                "generationConfig": GENERATION_CONFIG,
+                "similaritySearchConfig": SIMILARITY_SEARCH_CONFIG,
+                "unstructuredMemoryConfigs": UNSTRUCTURED_MEMORY_CONFIGS,
+                "structuredMemoryConfigs": API_STRUCTURED_MEMORY_SCHEMA_CONFIGS,
+                "ttlConfig": TTL_CONFIG,
+                "disableMemoryRevisions": False,
             },
         }
         with mock.patch.object(
@@ -343,8 +351,8 @@ class TestMemoryBanks:
                 [
                     mock.call(
                         "post",
-                        "reasoningEngines",
-                        reasoning_engine,
+                        "memoryBanks",
+                        memory_bank_body,
                         None,
                     ),
                     mock.call(
@@ -358,10 +366,10 @@ class TestMemoryBanks:
             assert isinstance(memory_bank, genai.types.MemoryBank)
             assert memory_bank.name == MEMORY_BANK_NAME
 
-    def test_get_memory_bank(self, memory_banks_client):
-        """Tests the retrieval of a Memory Bank."""
+    def test_get_memory_bank_reasoning_engine(self, memory_banks_client):
+        """Tests the retrieval of a Memory Bank backed by a Reasoning Engine."""
         reasoning_engine = {
-            "name": MEMORY_BANK_NAME,
+            "name": REASONING_ENGINE_NAME,
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
             "contextSpec": {
@@ -381,15 +389,15 @@ class TestMemoryBanks:
             request_mock.side_effect = [
                 genai_types.HttpResponse(body=json.dumps(reasoning_engine)),
             ]
-            memory_bank = memory_banks_client.get(name=MEMORY_BANK_NAME)
+            memory_bank = memory_banks_client.get(name=REASONING_ENGINE_NAME)
             request_mock.assert_called_once_with(
                 "get",
-                MEMORY_BANK_NAME,
-                {"_url": {"name": MEMORY_BANK_NAME}},
+                REASONING_ENGINE_NAME,
+                {"_url": {"name": REASONING_ENGINE_NAME}},
                 None,
             )
             assert isinstance(memory_bank, genai.types.MemoryBank)
-            assert memory_bank.name == MEMORY_BANK_NAME
+            assert memory_bank.name == REASONING_ENGINE_NAME
             assert memory_bank.display_name == DISPLAY_NAME
             assert memory_bank.description == DESCRIPTION
             assert (
@@ -405,10 +413,12 @@ class TestMemoryBanks:
             )
 
     @pytest.mark.asyncio
-    async def test_async_get_memory_bank(self, async_memory_banks_client):
-        """Tests the retrieval of a Memory Bank."""
+    async def test_async_get_memory_bank_reasoning_engine(
+        self, async_memory_banks_client
+    ):
+        """Tests the retrieval of a Memory Bank backed by a Reasoning Engine."""
         reasoning_engine = {
-            "name": MEMORY_BANK_NAME,
+            "name": REASONING_ENGINE_NAME,
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
             "contextSpec": {
@@ -428,15 +438,17 @@ class TestMemoryBanks:
             request_mock.side_effect = [
                 genai_types.HttpResponse(body=json.dumps(reasoning_engine)),
             ]
-            memory_bank = await async_memory_banks_client.get(name=MEMORY_BANK_NAME)
+            memory_bank = await async_memory_banks_client.get(
+                name=REASONING_ENGINE_NAME
+            )
             request_mock.assert_called_once_with(
                 "get",
-                MEMORY_BANK_NAME,
-                {"_url": {"name": MEMORY_BANK_NAME}},
+                REASONING_ENGINE_NAME,
+                {"_url": {"name": REASONING_ENGINE_NAME}},
                 None,
             )
             assert isinstance(memory_bank, genai.types.MemoryBank)
-            assert memory_bank.name == MEMORY_BANK_NAME
+            assert memory_bank.name == REASONING_ENGINE_NAME
             assert memory_bank.display_name == DISPLAY_NAME
             assert memory_bank.description == DESCRIPTION
             assert (
@@ -453,17 +465,17 @@ class TestMemoryBanks:
 
     def test_list_memory_banks(self, memory_banks_client):
         """Tests the listing of Memory Banks."""
-        reasoning_engine_1 = {
+        memory_bank_1 = {
             "name": MEMORY_BANK_NAME,
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
         }
-        reasoning_engine_2 = {
-            "name": "projects/test-project/locations/test-location/reasoningEngines/456",  # pylint: disable=line-too-long
+        memory_bank_2 = {
+            "name": "projects/test-project/locations/test-location/memoryBanks/456",
             "displayName": "My Second Test Memory Bank",
             "description": "My Second Test Memory Bank Description",
         }
-        response = {"reasoningEngines": [reasoning_engine_1, reasoning_engine_2]}
+        response = {"memoryBanks": [memory_bank_1, memory_bank_2]}
         with mock.patch.object(
             memory_banks_client._api_client, "request", autospec=True
         ) as request_mock:
@@ -473,7 +485,7 @@ class TestMemoryBanks:
             memory_banks = list(memory_banks_client.list())
             request_mock.assert_called_once_with(
                 "get",
-                "reasoningEngines",
+                "memoryBanks",
                 {},
                 None,
             )
@@ -485,7 +497,7 @@ class TestMemoryBanks:
             assert isinstance(memory_banks[1], genai.types.MemoryBank)
             assert (
                 memory_banks[1].name
-                == "projects/test-project/locations/test-location/reasoningEngines/456"
+                == "projects/test-project/locations/test-location/memoryBanks/456"
             )
             assert memory_banks[1].display_name == "My Second Test Memory Bank"
             assert (
@@ -495,17 +507,17 @@ class TestMemoryBanks:
     @pytest.mark.asyncio
     async def test_async_list_memory_banks(self, async_memory_banks_client):
         """Tests the listing of Memory Banks."""
-        reasoning_engine_1 = {
+        memory_bank_1 = {
             "name": MEMORY_BANK_NAME,
             "displayName": DISPLAY_NAME,
             "description": DESCRIPTION,
         }
-        reasoning_engine_2 = {
-            "name": "projects/test-project/locations/test-location/reasoningEngines/456",  # pylint: disable=line-too-long
+        memory_bank_2 = {
+            "name": "projects/test-project/locations/test-location/memoryBanks/456",
             "displayName": "My Second Test Memory Bank",
             "description": "My Second Test Memory Bank Description",
         }
-        response = {"reasoningEngines": [reasoning_engine_1, reasoning_engine_2]}
+        response = {"memoryBanks": [memory_bank_1, memory_bank_2]}
         with mock.patch.object(
             async_memory_banks_client._api_client, "async_request", autospec=True
         ) as request_mock:
@@ -517,7 +529,7 @@ class TestMemoryBanks:
                 memory_banks.append(memory_bank)
             request_mock.assert_called_once_with(
                 "get",
-                "reasoningEngines",
+                "memoryBanks",
                 {},
                 None,
             )
@@ -529,7 +541,7 @@ class TestMemoryBanks:
             assert isinstance(memory_banks[1], genai.types.MemoryBank)
             assert (
                 memory_banks[1].name
-                == "projects/test-project/locations/test-location/reasoningEngines/456"
+                == "projects/test-project/locations/test-location/memoryBanks/456"
             )
             assert memory_banks[1].display_name == "My Second Test Memory Bank"
             assert (
@@ -568,3 +580,165 @@ class TestMemoryBanks:
                 {"_url": {"name": MEMORY_BANK_NAME}, "force": True},
                 None,
             )
+
+    def test_get_memory_bank(self, memory_banks_client):
+        """Tests the retrieval of a top-level Memory Bank."""
+        memory_bank_response = {
+            "name": MEMORY_BANK_NAME,
+            "displayName": DISPLAY_NAME,
+            "description": DESCRIPTION,
+            "managedSemanticMemoryConfig": {
+                "generationConfig": GENERATION_CONFIG,
+                "unstructuredMemoryConfigs": UNSTRUCTURED_MEMORY_CONFIGS,
+                "structuredMemoryConfigs": API_STRUCTURED_MEMORY_SCHEMA_CONFIGS,
+            },
+        }
+        with mock.patch.object(
+            memory_banks_client._api_client, "request", autospec=True
+        ) as request_mock:
+            request_mock.side_effect = [
+                genai_types.HttpResponse(body=json.dumps(memory_bank_response)),
+            ]
+            memory_bank = memory_banks_client.get(name=MEMORY_BANK_NAME)
+            request_mock.assert_called_once_with(
+                "get",
+                MEMORY_BANK_NAME,
+                {"_url": {"name": MEMORY_BANK_NAME}},
+                None,
+            )
+            assert memory_bank.name == MEMORY_BANK_NAME
+            assert memory_bank.display_name == DISPLAY_NAME
+            assert (
+                memory_bank.managed_semantic_memory_config
+                == agentplatform_types.ManagedSemanticMemoryConfig(
+                    generation_config=GENERATION_CONFIG,
+                    unstructured_memory_configs=UNSTRUCTURED_MEMORY_CONFIGS,
+                    structured_memory_configs=STRUCTURED_MEMORY_SCHEMA_CONFIGS,
+                )
+            )
+
+    def test_update_memory_bank(self, memory_banks_client):
+        """Tests updating a top-level Memory Bank."""
+        with mock.patch.object(
+            memory_banks_client._api_client, "request", autospec=True
+        ) as request_mock:
+            request_mock.side_effect = [
+                genai_types.HttpResponse(body=json.dumps(PENDING_OP)),
+                genai_types.HttpResponse(body=json.dumps(FINISHED_OP)),
+            ]
+            memory_bank = memory_banks_client.update(
+                name=MEMORY_BANK_NAME,
+                managed_semantic_memory_config={"ttl_config": TTL_CONFIG},
+                config={"display_name": DISPLAY_NAME},
+            )
+            request_mock.assert_has_calls(
+                [
+                    mock.call(
+                        "patch",
+                        MEMORY_BANK_NAME,
+                        {
+                            "_url": {"name": MEMORY_BANK_NAME},
+                            "managedSemanticMemoryConfig": {"ttlConfig": TTL_CONFIG},
+                            "displayName": DISPLAY_NAME,
+                        },
+                        None,
+                    ),
+                ]
+            )
+            assert memory_bank.name == MEMORY_BANK_NAME
+            assert memory_bank.display_name == DISPLAY_NAME
+
+    def test_update_memory_bank_reasoning_engine(self, memory_banks_client):
+        """Tests updating a Memory Bank backed by a Reasoning Engine."""
+        with mock.patch.object(
+            memory_banks_client._api_client, "request", autospec=True
+        ) as request_mock:
+            request_mock.side_effect = [
+                genai_types.HttpResponse(body=json.dumps(PENDING_OP)),
+                genai_types.HttpResponse(body=json.dumps(RE_FINISHED_OP)),
+            ]
+            memory_bank = memory_banks_client.update(
+                name=REASONING_ENGINE_NAME,
+                managed_semantic_memory_config={"ttl_config": TTL_CONFIG},
+            )
+            request_mock.assert_has_calls(
+                [
+                    mock.call(
+                        "patch",
+                        REASONING_ENGINE_NAME,
+                        {
+                            "_url": {"name": REASONING_ENGINE_NAME},
+                            "context_spec": {
+                                "memory_bank_config": {"ttlConfig": TTL_CONFIG}
+                            },
+                        },
+                        None,
+                    ),
+                ]
+            )
+            assert memory_bank.name == REASONING_ENGINE_NAME
+
+    @pytest.mark.parametrize(
+        "name,expected_path",
+        [
+            (MEMORY_BANK_NAME, f"{MEMORY_BANK_NAME}:ingestEvents"),
+            ("memoryBanks/123", "memoryBanks/123:ingestEvents"),
+            (REASONING_ENGINE_NAME, f"{REASONING_ENGINE_NAME}/memories:ingestEvents"),
+        ],
+    )
+    def test_ingest_events_routes_by_name(
+        self, memory_banks_client, name, expected_path
+    ):
+        """Tests that ingest_events uses the URL of the named resource type."""
+        with mock.patch.object(
+            memory_banks_client._api_client, "request", autospec=True
+        ) as request_mock:
+            request_mock.side_effect = [
+                genai_types.HttpResponse(
+                    body=json.dumps({"name": OPERATION_NAME, "done": True})
+                ),
+            ]
+            memory_banks_client.ingest_events(name=name, scope={"user_id": "123"})
+            http_method, path, body, _ = request_mock.call_args.args
+            assert (http_method, path) == ("post", expected_path)
+            assert body["scope"] == {"user_id": "123"}
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "name,expected_path",
+        [
+            (MEMORY_BANK_NAME, f"{MEMORY_BANK_NAME}:ingestEvents"),
+            (REASONING_ENGINE_NAME, f"{REASONING_ENGINE_NAME}/memories:ingestEvents"),
+        ],
+    )
+    async def test_async_ingest_events_routes_by_name(
+        self, async_memory_banks_client, name, expected_path
+    ):
+        """Tests that ingest_events uses the URL of the named resource type."""
+        with mock.patch.object(
+            async_memory_banks_client._api_client, "async_request", autospec=True
+        ) as request_mock:
+            request_mock.side_effect = [
+                genai_types.HttpResponse(
+                    body=json.dumps({"name": OPERATION_NAME, "done": True})
+                ),
+            ]
+            await async_memory_banks_client.ingest_events(
+                name=name, scope={"user_id": "123"}
+            )
+            assert request_mock.call_args.args[:2] == ("post", expected_path)
+
+    @pytest.mark.parametrize(
+        "name,expected",
+        [
+            (MEMORY_BANK_NAME, True),
+            ("memoryBanks/123", True),
+            (REASONING_ENGINE_NAME, False),
+            ("reasoningEngines/123", False),
+            (f"{MEMORY_BANK_NAME}/memories/1", False),
+            ("", False),
+        ],
+    )
+    def test_is_memory_bank_name(self, name, expected):
+        """Tests the resource name check used for routing."""
+        assert _memory_bank_utils._is_memory_bank_name(name) is expected
