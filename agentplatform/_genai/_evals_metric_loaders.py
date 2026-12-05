@@ -285,47 +285,47 @@ class PrebuiltMetricLoader:
 
     @property
     def GENERAL_QUALITY(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("GENERAL_QUALITY", version="v1")
+        return self.__getattr__("GENERAL_QUALITY")
 
     @property
     def TEXT_QUALITY(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("TEXT_QUALITY", version="v1")
+        return self.__getattr__("TEXT_QUALITY")
 
     @property
     def INSTRUCTION_FOLLOWING(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("INSTRUCTION_FOLLOWING", version="v1")
+        return self.__getattr__("INSTRUCTION_FOLLOWING")
 
     @property
     def SAFETY(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("SAFETY", version="v1")
+        return self.__getattr__("SAFETY")
 
     @property
     def MULTI_TURN_GENERAL_QUALITY(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("MULTI_TURN_GENERAL_QUALITY", version="v1")
+        return self.__getattr__("MULTI_TURN_GENERAL_QUALITY")
 
     @property
     def MULTI_TURN_TEXT_QUALITY(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("MULTI_TURN_TEXT_QUALITY", version="v1")
+        return self.__getattr__("MULTI_TURN_TEXT_QUALITY")
 
     @property
     def MULTI_TURN_TOOL_USE_QUALITY(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("MULTI_TURN_TOOL_USE_QUALITY", version="v1")
+        return self.__getattr__("MULTI_TURN_TOOL_USE_QUALITY")
 
     @property
     def MULTI_TURN_TRAJECTORY_QUALITY(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("MULTI_TURN_TRAJECTORY_QUALITY", version="v1")
+        return self.__getattr__("MULTI_TURN_TRAJECTORY_QUALITY")
 
     @property
     def MULTI_TURN_TASK_SUCCESS(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("MULTI_TURN_TASK_SUCCESS", version="v1")
+        return self.__getattr__("MULTI_TURN_TASK_SUCCESS")
 
     @property
     def FINAL_RESPONSE_MATCH(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("FINAL_RESPONSE_MATCH", version="v2")
+        return self.__getattr__("FINAL_RESPONSE_MATCH")
 
     @property
     def FINAL_RESPONSE_REFERENCE_FREE(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("FINAL_RESPONSE_REFERENCE_FREE", version="v1")
+        return self.__getattr__("FINAL_RESPONSE_REFERENCE_FREE")
 
     @property
     def COHERENCE(self) -> LazyLoadedPrebuiltMetric:
@@ -361,11 +361,11 @@ class PrebuiltMetricLoader:
 
     @property
     def HALLUCINATION(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("HALLUCINATION", version="v1")
+        return self.__getattr__("HALLUCINATION")
 
     @property
     def GROUNDING(self) -> LazyLoadedPrebuiltMetric:  # pylint: disable=invalid-name
-        return self.__getattr__("GROUNDING", version="v1")
+        return self.__getattr__("GROUNDING")
 
     @property
     def GROUNDEDNESS(self) -> LazyLoadedPrebuiltMetric:  # pylint: disable=invalid-name
@@ -382,15 +382,15 @@ class PrebuiltMetricLoader:
 
     @property
     def TOOL_USE_QUALITY(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("TOOL_USE_QUALITY", version="v1")
+        return self.__getattr__("TOOL_USE_QUALITY")
 
     @property
     def GECKO_TEXT2IMAGE(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("GECKO_TEXT2IMAGE", version="v1")
+        return self.__getattr__("GECKO_TEXT2IMAGE")
 
     @property
     def GECKO_TEXT2VIDEO(self) -> LazyLoadedPrebuiltMetric:
-        return self.__getattr__("GECKO_TEXT2VIDEO", version="v1")
+        return self.__getattr__("GECKO_TEXT2VIDEO")
 
 
 PrebuiltMetric = PrebuiltMetricLoader()

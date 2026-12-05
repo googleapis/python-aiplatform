@@ -1609,9 +1609,12 @@ def _build_interaction_id_dataset(
 _MANAGED_AGENT_SUPPORTED_METRICS = frozenset(
     {
         "safety_v1",
+        "safety_v4",
         "final_response_quality_v1",
         "final_response_quality_v2",
+        "final_response_quality_v3",
         "multi_turn_task_success_v1",
+        "multi_turn_task_success_v2",
     }
 )
 

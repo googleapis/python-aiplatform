@@ -72,7 +72,7 @@ def test_evaluation_result(client):
     )
 
     predefined_metrics = [
-        types.RubricMetric.GENERAL_QUALITY,
+        types.RubricMetric.GENERAL_QUALITY(version="v1"),
     ]
 
     evaluation_result = client.evals.evaluate(
@@ -182,6 +182,7 @@ def test_predefined_metric_with_judge_model_step_configs(client):
         f"{client._api_client.location}/publishers/google/models"
     )
     metric = types.RubricMetric.INSTRUCTION_FOLLOWING(
+        version="v1",
         judge_model_step_configs={
             "rubric_generation": genai_types.AutoraterConfig(
                 autorater_model=f"{model_prefix}/gemini-2.5-pro"
@@ -189,7 +190,7 @@ def test_predefined_metric_with_judge_model_step_configs(client):
             "rubric_validation": genai_types.AutoraterConfig(
                 autorater_model=f"{model_prefix}/gemini-2.5-flash"
             ),
-        }
+        },
     )
 
     evaluation_result = client.evals.evaluate(
@@ -203,6 +204,7 @@ def test_partner_step_judge_with_allow_cross_region_model(client):
     """Tests a partner step judge served from another region."""
     client._api_client._http_options.base_url = _STAGING_BASE_URL
     metric = types.RubricMetric.INSTRUCTION_FOLLOWING(
+        version="v1",
         judge_model_step_configs={
             "rubric_validation": genai_types.AutoraterConfig(
                 autorater_model=(
@@ -210,7 +212,7 @@ def test_partner_step_judge_with_allow_cross_region_model(client):
                     "/publishers/anthropic/models/claude-sonnet-4-5"
                 )
             ),
-        }
+        },
     )
 
     evaluation_result = client.evals.evaluate(
@@ -339,8 +341,8 @@ def test_multi_turn_predefined_metric(client):
     )
 
     predefined_metrics = [
-        types.RubricMetric.MULTI_TURN_GENERAL_QUALITY,
-        types.RubricMetric.MULTI_TURN_TEXT_QUALITY,
+        types.RubricMetric.MULTI_TURN_GENERAL_QUALITY(version="v1"),
+        types.RubricMetric.MULTI_TURN_TEXT_QUALITY(version="v1"),
     ]
 
     evaluation_result = client.evals.evaluate(
@@ -396,7 +398,7 @@ def test_evaluation_grounding_metric(client):
     evaluation_result = client.evals.evaluate(
         dataset=eval_dataset,
         metrics=[
-            types.RubricMetric.GROUNDING,
+            types.RubricMetric.GROUNDING(version="v1"),
         ],
     )
 
@@ -442,7 +444,7 @@ def test_evaluation_gecko_text2image_metric(client):
     data_with_rubrics = client.evals.generate_rubrics(
         src=prompts_df,
         rubric_group_name="gecko_image_rubrics",
-        predefined_spec_name=types.RubricMetric.GECKO_TEXT2IMAGE,
+        predefined_spec_name=types.RubricMetric.GECKO_TEXT2IMAGE(version="v1"),
     )
 
     assert isinstance(data_with_rubrics, types.EvaluationDataset)
@@ -455,7 +457,7 @@ def test_evaluation_gecko_text2image_metric(client):
     evaluation_result = client.evals.evaluate(
         dataset=data_with_rubrics,
         metrics=[
-            types.RubricMetric.GECKO_TEXT2IMAGE,
+            types.RubricMetric.GECKO_TEXT2IMAGE(version="v1"),
         ],
     )
 
@@ -504,7 +506,7 @@ def test_evaluation_gecko_text2video_metric(client):
     data_with_rubrics = client.evals.generate_rubrics(
         src=prompts_df,
         rubric_group_name="gecko_video_rubrics",
-        predefined_spec_name=types.RubricMetric.GECKO_TEXT2VIDEO,
+        predefined_spec_name=types.RubricMetric.GECKO_TEXT2VIDEO(version="v1"),
     )
 
     assert isinstance(data_with_rubrics, types.EvaluationDataset)
@@ -517,7 +519,7 @@ def test_evaluation_gecko_text2video_metric(client):
     evaluation_result = client.evals.evaluate(
         dataset=data_with_rubrics,
         metrics=[
-            types.RubricMetric.GECKO_TEXT2VIDEO,
+            types.RubricMetric.GECKO_TEXT2VIDEO(version="v1"),
         ],
     )
 
@@ -562,12 +564,12 @@ def test_single_turn_rubric_metrics(client):
     )
 
     predefined_metrics = [
-        types.RubricMetric.INSTRUCTION_FOLLOWING,
-        types.RubricMetric.GENERAL_QUALITY,
-        types.RubricMetric.TEXT_QUALITY,
-        types.RubricMetric.GROUNDING,
-        types.RubricMetric.SAFETY,
-        types.RubricMetric.FINAL_RESPONSE_MATCH,
+        types.RubricMetric.INSTRUCTION_FOLLOWING(version="v1"),
+        types.RubricMetric.GENERAL_QUALITY(version="v1"),
+        types.RubricMetric.TEXT_QUALITY(version="v1"),
+        types.RubricMetric.GROUNDING(version="v1"),
+        types.RubricMetric.SAFETY(version="v1"),
+        types.RubricMetric.FINAL_RESPONSE_MATCH(version="v2"),
     ]
 
     evaluation_result = client.evals.evaluate(
