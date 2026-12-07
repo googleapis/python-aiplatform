@@ -46,6 +46,23 @@ class GetAsyncOperationFunction(Protocol):
         pass
 
 
+def _is_memory_bank_name(name: str) -> bool:
+    """Returns whether `name` is a top-level Memory Bank resource name.
+
+    Accepts both the full form
+    (`projects/{project}/locations/{location}/memoryBanks/{id}`) and the short
+    form (`memoryBanks/{id}`). Any other name, such as
+    `reasoningEngines/{id}`, refers to a Memory Bank backed by a Reasoning
+    Engine.
+    """
+    return bool(
+        re.match(
+            r"^(projects/[^/]+/locations/[^/]+/)?memoryBanks/[^/]+$",
+            name or "",
+        )
+    )
+
+
 def _get_memory_bank_id(operation_name: str = "", resource_name: str = "") -> str:
     """Returns Memory Bank ID from operation name or resource name."""
     if not resource_name and not operation_name:
@@ -82,6 +99,8 @@ def _get_memory_bank_id(operation_name: str = "", resource_name: str = "") -> st
         r"^projects/[^/]+/locations/[^/]+/memoryBanks/([^/]+)/operations/[^/]+$",
         operation_name,
     )
+    if match:
+        return match.group(1)
     raise ValueError(
         "Failed to parse Memory Bank ID from operation name: " f"`{operation_name}`"
     )

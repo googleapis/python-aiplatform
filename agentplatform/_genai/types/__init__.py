@@ -38,6 +38,7 @@ from .common import _CreateEvaluationRunParameters
 from .common import _CreateEvaluationSetParameters
 from .common import _CreateExampleStoreParameters
 from .common import _CreateMemoryBankRequestParameters
+from .common import _CreateMemoryBankResourceRequestParameters
 from .common import _CreateMemoryRequestParameters
 from .common import _CreateMultimodalDatasetParameters
 from .common import _CreateRagCorpusRequestParameters
@@ -106,6 +107,7 @@ from .common import _GetImportEvaluationSetOperationParameters
 from .common import _GetImportFilesOperationParameters
 from .common import _GetMemoryBankOperationParameters
 from .common import _GetMemoryBankRequestParameters
+from .common import _GetMemoryBankRequestParameters
 from .common import _GetMemoryOperationParameters
 from .common import _GetMemoryRequestParameters
 from .common import _GetMemoryRevisionRequestParameters
@@ -140,12 +142,14 @@ from .common import _GetSkillRevisionRequestParameters
 from .common import _ImportEvaluationSetParameters
 from .common import _ImportRagFilesRequestParameters
 from .common import _IngestEventsRequestParameters
+from .common import _IngestEventsRequestParameters
 from .common import _ListDatasetsRequestParameters
 from .common import _ListDatasetVersionsRequestParameters
 from .common import _ListEvaluationExperimentsParameters
 from .common import _ListEvaluationMetricsParameters
 from .common import _ListEvaluationSetsParameters
 from .common import _ListMemoriesRequestParameters
+from .common import _ListMemoryBanksRequestParameters
 from .common import _ListMemoryBanksRequestParameters
 from .common import _ListMemoryRevisionsRequestParameters
 from .common import _ListMultimodalDatasetsRequestParameters
@@ -188,6 +192,7 @@ from .common import _UndeployModelRequestParameters
 from .common import _UpdateDatasetParameters
 from .common import _UpdateEvaluationExperimentParameters
 from .common import _UpdateMemoryBankRequestParameters
+from .common import _UpdateMemoryBankResourceRequestParameters
 from .common import _UpdateMemoryRequestParameters
 from .common import _UpdateMultimodalDatasetParameters
 from .common import _UpdateRagConfigRequestParameters
@@ -3198,6 +3203,9 @@ __all__ = [
     "GetMemoryBankOperationConfig",
     "GetMemoryBankOperationConfigDict",
     "GetMemoryBankOperationConfigOrDict",
+    "ListMemoryBanksResponse",
+    "ListMemoryBanksResponseDict",
+    "ListMemoryBanksResponseOrDict",
     "MemoryConfig",
     "MemoryConfigDict",
     "MemoryConfigOrDict",
@@ -4548,9 +4556,6 @@ __all__ = [
     "DeployOption",
     "DeployOptionDict",
     "DeployOptionOrDict",
-    "ListMemoryBanksResponse",
-    "ListMemoryBanksResponseDict",
-    "ListMemoryBanksResponseOrDict",
     "Runtime",
     "RuntimeDict",
     "RuntimeOrDict",
@@ -4699,6 +4704,11 @@ __all__ = [
     "_IngestEventsRequestParameters",
     "_ListMemoryBanksRequestParameters",
     "_GetMemoryBankOperationParameters",
+    "_CreateMemoryBankResourceRequestParameters",
+    "_GetMemoryBankRequestParameters",
+    "_ListMemoryBanksRequestParameters",
+    "_UpdateMemoryBankResourceRequestParameters",
+    "_IngestEventsRequestParameters",
     "_CreateMemoryRequestParameters",
     "_DeleteMemoryRequestParameters",
     "_GenerateMemoriesRequestParameters",
