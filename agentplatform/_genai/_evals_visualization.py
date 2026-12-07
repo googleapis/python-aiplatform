@@ -379,6 +379,15 @@ def get_evaluation_html(eval_result_json: str) -> str:
     <script>
         var vizData_vertex_eval_sdk = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("{payload_b64}"), c => c.charCodeAt(0))));
 
+        function escapeHtml(value) {{
+            return String(value == null ? '' : value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }}
+
         function formatDictVals(obj) {{
             if (typeof obj === 'string') return obj;
             if (obj === undefined || obj === null) return '';
@@ -602,7 +611,7 @@ def get_evaluation_html(eval_result_json: str) -> str:
             if (!summaryMetrics || summaryMetrics.length === 0) {{ container.innerHTML = content + '<p>No summary metrics.</p>'; return; }}
             let table = '<table><thead><tr><th>Metric</th><th>Mean Score</th><th>Std. Dev.</th></tr></thead><tbody>';
             summaryMetrics.forEach(m => {{
-                table += `<tr><td>${{m.metric_name || 'N/A'}}</td><td>${{m.mean_score != null ? m.mean_score.toFixed(4) : 'N/A'}}</td><td>${{m.stdev_score != null ? m.stdev_score.toFixed(4) : 'N/A'}}</td></tr>`;
+                table += `<tr><td>${{escapeHtml(m.metric_name || 'N/A')}}</td><td>${{m.mean_score != null ? m.mean_score.toFixed(4) : 'N/A'}}</td><td>${{m.stdev_score != null ? m.stdev_score.toFixed(4) : 'N/A'}}</td></tr>`;
             }});
             container.innerHTML = content + table + '</tbody></table>';
         }}
@@ -949,6 +958,15 @@ def get_comparison_html(eval_result_json: str) -> str:
     <script>
         var vizData_vertex_eval_sdk = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("{payload_b64}"), c => c.charCodeAt(0))));
 
+        function escapeHtml(value) {{
+            return String(value == null ? '' : value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }}
+
         function formatToolDeclarations(toolDeclarations) {{
             if (!toolDeclarations) return '';
             let functions = [];
@@ -1166,10 +1184,10 @@ def get_comparison_html(eval_result_json: str) -> str:
             summaryMetrics.forEach(m => {{
                 let winRateText = 'N/A';
                 if (m.win_rates) {{
-                    winRateText = m.win_rates.map((rate, i) => `<b>${{candidateNames ? candidateNames[i] : `Candidate #${{i+1}}`}}</b> wins: <b>${{(rate * 100).toFixed(1)}}%</b>`).join('<br>');
+                    winRateText = m.win_rates.map((rate, i) => `<b>${{escapeHtml(candidateNames ? candidateNames[i] : `Candidate #${{i+1}}`)}}</b> wins: <b>${{(rate * 100).toFixed(1)}}%</b>`).join('<br>');
                     if (m.tie_rate !== undefined) {{ winRateText += `<br>Ties: <b>${{(m.tie_rate * 100).toFixed(1)}}%</b>`; }}
                 }}
-                table += `<tr><td>${{m.metric_name}}</td><td>${{m.mean_score != null ? m.mean_score.toFixed(4) : 'N/A'}}</td><td>${{m.stdev_score != null ? m.stdev_score.toFixed(4) : 'N/A'}}</td><td>${{winRateText}}</td></tr>`;
+                table += `<tr><td>${{escapeHtml(m.metric_name)}}</td><td>${{m.mean_score != null ? m.mean_score.toFixed(4) : 'N/A'}}</td><td>${{m.stdev_score != null ? m.stdev_score.toFixed(4) : 'N/A'}}</td><td>${{winRateText}}</td></tr>`;
             }});
             container.innerHTML = table + '</tbody></table>';
         }}
@@ -1266,7 +1284,7 @@ def get_comparison_html(eval_result_json: str) -> str:
                     const displayText = isValEmpty(candidate.display_text) ? '' : candidate.display_text;
                     const rawJsonResponse = candidate.raw_json;
 
-                    card += `<div class="response-column"><h4>${{candidateName}}</h4>`;
+                    card += `<div class="response-column"><h4>${{escapeHtml(candidateName)}}</h4>`;
 
                     if (displayText) {{
                         card += `<div class="response-text-container">${{DOMPurify.sanitize(marked.parse(String(displayText)))}}</div>`;
@@ -1392,6 +1410,15 @@ def get_inference_html(dataframe_json: str) -> str:
         var vizData_vertex_eval_sdk = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("{payload_b64}"), c => c.charCodeAt(0))));
         var container_vertex_eval_sdk = document.getElementById('results-table');
 
+        function escapeHtml(value) {{
+            return String(value == null ? '' : value)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+        }}
+
         function renderRubrics(cellValue) {{
             let content = '';
             let rubricData = cellValue;
@@ -1410,7 +1437,7 @@ def get_inference_html(dataframe_json: str) -> str:
 
             for (const groupName in rubricData) {{
                 const rubrics = rubricData[groupName];
-                content += `<div class="rubric-group-title">${{groupName}}</div>`;
+                content += `<div class="rubric-group-title">${{escapeHtml(groupName)}}</div>`;
                 if (Array.isArray(rubrics) && rubrics.length > 0) {{
                     content += '<div class="rubric-bubble-container">';
                     rubrics.forEach((rubric, index) => {{
@@ -1450,7 +1477,7 @@ def get_inference_html(dataframe_json: str) -> str:
         else {{
             let table = '<table><thead><tr>';
             const headers = Object.keys(vizData_vertex_eval_sdk[0] || {{}});
-            headers.forEach(h => table += `<th>${{h}}</th>`);
+            headers.forEach(h => table += `<th>${{escapeHtml(h)}}</th>`);
             table += '</tr></thead><tbody>';
             vizData_vertex_eval_sdk.forEach(row => {{
                 table += '<tr>';
