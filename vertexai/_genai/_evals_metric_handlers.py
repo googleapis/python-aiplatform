@@ -19,7 +19,6 @@ import collections
 from concurrent import futures
 import json
 import logging
-import random
 import statistics
 import time
 from typing import Any, Callable, Generic, Optional, TypeVar, Union
@@ -51,8 +50,8 @@ def _call_with_retry(
 
     Retries up to ``_MAX_RETRIES`` times on errors whose HTTP status code is
     in ``_evals_constant.RETRYABLE_STATUS_CODES`` (Aborted, DeadlineExceeded,
-    ResourceExhausted, ServiceUnavailable, Cancelled). Non-retryable errors
-    are re-raised immediately. If all retries are exhausted the last
+    ResourceExhausted, ServiceUnavailable, Cancelled, Overloaded). Non-retryable
+    errors are re-raised immediately. If all retries are exhausted the last
     exception is re-raised so the caller can decide how to handle it.
 
     Args:
@@ -70,23 +69,12 @@ def _call_with_retry(
         try:
             return fn()
         except genai_errors.APIError as e:
-            if e.code in _evals_constant.RETRYABLE_STATUS_CODES:
-                backoff = 2**attempt + random.uniform(0, 1)
-                logger.warning(
-                    "Retryable error (code=%s) on attempt %d/%d for metric"
-                    " '%s': %s. Retrying in %.1f seconds...",
-                    e.code,
-                    attempt + 1,
-                    _MAX_RETRIES,
-                    metric_name,
-                    e,
-                    backoff,
-                )
-                if attempt == _MAX_RETRIES - 1:
-                    raise
-                time.sleep(backoff)
-            else:
+            backoff = _evals_common._get_retry_backoff(
+                e, attempt, _MAX_RETRIES, f"metric '{metric_name}'"
+            )
+            if backoff is None:
                 raise
+            time.sleep(backoff)
     raise genai_errors.APIError(
         code=504, response_json={"message": "Retries exhausted"}
     )

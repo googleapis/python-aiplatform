@@ -11961,13 +11961,14 @@ class TestCallWithRetry:
         assert fn.call_count == 5  # _MAX_RETRIES
         assert mock_sleep.call_count == 4
 
+    @pytest.mark.parametrize("status_code", [503, 529])
     @mock.patch("time.sleep", return_value=None)
-    def test_call_with_retry_retries_on_server_error(self, mock_sleep):
-        """Tests retry on 503 ServiceUnavailable (ServerError)."""
-        error_json = {"error": {"code": 503, "message": "unavailable"}}
+    def test_call_with_retry_retries_on_server_error(self, mock_sleep, status_code):
+        """Tests retry on retryable 5xx ServerError status codes."""
+        error_json = {"error": {"code": status_code, "message": "unavailable"}}
         fn = mock.Mock(
             side_effect=[
-                genai_errors.ServerError(code=503, response_json=error_json),
+                genai_errors.ServerError(code=status_code, response_json=error_json),
                 "success",
             ]
         )
@@ -11994,6 +11995,7 @@ class TestInferenceRetry:
         [
             (genai_errors.ClientError(code=429, response_json={}), True),
             (genai_errors.ServerError(code=503, response_json={}), True),
+            (genai_errors.ServerError(code=529, response_json={}), True),
             (genai_errors.ClientError(code=400, response_json={}), False),
             (genai_errors.ClientError(code=403, response_json={}), False),
             (genai_errors.ClientError(code=404, response_json={}), False),

@@ -132,5 +132,6 @@ RETRYABLE_STATUS_CODES = frozenset(
         502,  # BadGateway
         503,  # ServiceUnavailable (UNAVAILABLE)
         504,  # GatewayTimeout (DEADLINE_EXCEEDED)
+        529,  # Overloaded
     }
 )
