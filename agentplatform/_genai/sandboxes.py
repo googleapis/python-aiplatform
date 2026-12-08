@@ -28,6 +28,7 @@ from urllib.parse import urlencode
 
 from google import auth as google_auth
 from google.auth.transport import requests as google_auth_requests
+from agentplatform._genai import _sandbox_routing_token_utils
 from google.genai import _api_module
 from google.genai import _common
 from google.genai import types as genai_types
@@ -1017,24 +1018,23 @@ class Sandboxes(_api_module.BaseModule):
 
         raise ValueError(f"The sandbox {name} returned no output for the command.")
 
+    @staticmethod
     def _resolve_ws_base_url(
-        self,
         *,
-        sandbox_environment: types.SandboxEnvironment,
+        connection_info: Optional[types.SandboxEnvironmentConnectionInfo],
         port: str,
         psc_endpoint: Optional[str],
-    ) -> tuple[types.SandboxEnvironmentConnectionInfo, str]:
-        if not sandbox_environment.connection_info:
+    ) -> str:
+        if not connection_info:
             raise ValueError("Connection info is not available.")
 
-        connection_info = sandbox_environment.connection_info
         if psc_endpoint:
             # VPC-SC path: see send_command for rationale.
-            ws_base_url = f"ws://{psc_endpoint}:{port}"
+            return f"ws://{psc_endpoint}:{port}"
         elif connection_info.load_balancer_hostname:
-            ws_base_url = "wss://" + connection_info.load_balancer_hostname
+            return "wss://" + connection_info.load_balancer_hostname
         elif connection_info.load_balancer_ip:
-            ws_base_url = "ws://" + connection_info.load_balancer_ip
+            return "ws://" + connection_info.load_balancer_ip
         else:
             raise ValueError(
                 "No data-plane endpoint available. Non-VPC-SC sandboxes populate"
@@ -1042,10 +1042,9 @@ class Sandboxes(_api_module.BaseModule):
                 " the caller to pass psc_endpoint (the host of the forwarding"
                 " rule targeting connection_info.service_attachment)."
             )
-        return connection_info, ws_base_url
 
+    @staticmethod
     def _parse_ws_endpoint_url(
-        self,
         *,
         ws_base_url: str,
         response: genai_types.HttpResponse,
@@ -1057,8 +1056,8 @@ class Sandboxes(_api_module.BaseModule):
         ws_path = body_dict["endpoint"]
         return ws_base_url + "/" + ws_path
 
+    @staticmethod
     def _build_ws_upgrade_headers(
-        self,
         *,
         ws_access_token: str,
         routing_token: Optional[str],
@@ -1068,6 +1067,148 @@ class Sandboxes(_api_module.BaseModule):
                 f"v1.stream, {ws_access_token}, {routing_token}, 9222"
             )
         }
+
+    @staticmethod
+    def _refresh_state_owner_for(module_instance: object) -> object:
+        return _sandbox_routing_token_utils.refresh_state_owner_for(module_instance)
+
+    def _refresh_state_owner(self) -> object:
+        return _sandbox_routing_token_utils.refresh_state_owner_for(self)
+
+    @classmethod
+    def _get_cached_refresh_for(
+        cls,
+        owner: object,
+        sandbox_name: str,
+        *,
+        require_endpoint: bool = True,
+    ) -> Optional[tuple[Optional[float], Any, float]]:
+        return _sandbox_routing_token_utils.get_cached_refresh_for(
+            owner, sandbox_name, require_endpoint=require_endpoint
+        )
+
+    @classmethod
+    def _record_refresh_result_for(
+        cls,
+        owner: object,
+        sandbox_name: str,
+        connection_info: Optional[types.SandboxEnvironmentConnectionInfo],
+        *,
+        require_endpoint: bool = True,
+        now_monotonic: Optional[float] = None,
+    ) -> None:
+        _sandbox_routing_token_utils.record_refresh_result_for(
+            owner,
+            sandbox_name,
+            connection_info,
+            require_endpoint=require_endpoint,
+            now_monotonic=now_monotonic,
+        )
+
+    @classmethod
+    def _is_routing_token_expiring(
+        cls,
+        routing_token: Optional[str],
+        leeway_seconds: int = 300,
+    ) -> bool:
+        return _sandbox_routing_token_utils.is_routing_token_expiring(
+            routing_token, leeway_seconds=leeway_seconds
+        )
+
+    @classmethod
+    def _is_token_not_older(
+        cls,
+        candidate_token: Optional[str],
+        baseline_token: Optional[str],
+    ) -> bool:
+        return _sandbox_routing_token_utils.is_token_not_older(
+            candidate_token, baseline_token
+        )
+
+    def _refresh_routing_token(
+        self,
+        sandbox_environment: types.SandboxEnvironment,
+        *,
+        previous_token: Optional[str] = None,
+        require_endpoint: bool = True,
+    ) -> tuple[Optional[types.SandboxEnvironmentConnectionInfo], bool]:
+        return _sandbox_routing_token_utils.refresh_routing_token(
+            owner=self._refresh_state_owner(),
+            sandbox_environment=sandbox_environment,
+            get_fn=self.get,
+            logger=logger,
+            previous_token=previous_token,
+            require_endpoint=require_endpoint,
+        )
+
+    @staticmethod
+    def _prepare_send_command_request(
+        *,
+        access_token: str,
+        connection_info: Optional[types.SandboxEnvironmentConnectionInfo],
+        port: str,
+        path: Optional[str],
+        query_params: Optional[dict[str, Any]],
+        headers: dict[str, str],
+        request_dict: dict[str, Any],
+        psc_endpoint: Optional[str],
+    ) -> tuple[str, str, Optional[str]]:
+        if not connection_info:
+            raise ValueError("Connection info is not available.")
+        if psc_endpoint:
+            # VPC-SC path: PSC endpoint routes to the router pod, which serves
+            # plain HTTP on `port`.
+            endpoint = f"http://{psc_endpoint}:{port}"
+        elif connection_info.load_balancer_hostname:
+            endpoint = "https://" + connection_info.load_balancer_hostname
+        elif connection_info.load_balancer_ip:
+            endpoint = "http://" + connection_info.load_balancer_ip
+        else:
+            raise ValueError(
+                "No data-plane endpoint available. Non-VPC-SC sandboxes populate"
+                " connection_info.load_balancer_hostname; VPC-SC sandboxes require"
+                " the caller to pass psc_endpoint (the host of the forwarding"
+                " rule targeting connection_info.service_attachment)."
+            )
+
+        routing_token = connection_info.routing_token
+        if not routing_token:
+            raise ValueError("Routing token is not available.")
+
+        request_path = path or ""
+        if query_params:
+            request_path = f"{request_path}?{urlencode(query_params)}"
+        headers["Authorization"] = f"Bearer {access_token}"
+        headers["X-Sandbox-Routing-Token"] = routing_token
+        headers["X-Sandbox-Port"] = port
+        url = (
+            endpoint + request_path
+            if request_path.startswith("/")
+            else endpoint + "/" + request_path
+        )
+        body = None
+        if request_dict:
+            body = json.dumps(request_dict)
+            headers.setdefault("Content-Type", "application/json")
+        return url, routing_token, body
+
+    @staticmethod
+    def _execute_http_request(
+        http_method: str,
+        url: str,
+        headers: dict[str, str],
+        body: Optional[str],
+    ) -> tuple[int, genai_types.HttpResponse]:
+        response = requests.request(
+            http_method,
+            url,
+            headers=headers,
+            data=body,
+        )
+        return response.status_code, genai_types.HttpResponse(
+            headers=dict(response.headers),
+            body=response.text,
+        )
 
     def create(
         self,
@@ -1462,6 +1603,85 @@ class Sandboxes(_api_module.BaseModule):
         response.raise_for_status()
         return response.json()["signedJwt"]  # type: ignore[no-any-return]
 
+    def _send_command_with_connection_info(
+        self,
+        *,
+        http_method: str,
+        access_token: str,
+        sandbox_environment: types.SandboxEnvironment,
+        port: str = "8080",
+        path: Optional[str] = None,
+        query_params: Optional[dict[str, object]] = None,
+        headers: Optional[dict[str, str]] = None,
+        request_dict: Optional[dict[str, object]] = None,
+        psc_endpoint: Optional[str] = None,
+    ) -> tuple[genai_types.HttpResponse, types.SandboxEnvironmentConnectionInfo]:
+        headers = headers or {}
+        request_dict = request_dict or {}
+        connection_info = sandbox_environment.connection_info
+        refresh_attempted = False
+        if (
+            connection_info
+            and connection_info.routing_token
+            and self._is_routing_token_expiring(connection_info.routing_token)
+        ):
+            refreshed_info, refresh_attempted = self._refresh_routing_token(
+                sandbox_environment,
+                require_endpoint=not bool(psc_endpoint),
+            )
+            if refreshed_info is not None:
+                connection_info = refreshed_info
+        if not connection_info:
+            raise ValueError("Connection info is not available.")
+        url, routing_token, body = self._prepare_send_command_request(
+            access_token=access_token,
+            connection_info=connection_info,
+            port=port,
+            path=path,
+            query_params=query_params,
+            headers=headers,
+            request_dict=request_dict,
+            psc_endpoint=psc_endpoint,
+        )
+        used_connection_info = connection_info
+        # The sandbox data plane authenticates via the Authorization,
+        # X-Sandbox-Routing-Token and X-Sandbox-Port headers set above, not via
+        # ADC. Routing this through genai.Client(vertexai=True) builds an
+        # authorized session with no credentials, whose request() then fails with
+        # "'NoneType' object has no attribute 'before_request'". Issue the request
+        # directly instead, mirroring generate_access_token above which also talks
+        # to a non-aiplatform endpoint with plain requests.
+        status_code, http_response = self._execute_http_request(
+            http_method, url, dict(headers), body
+        )
+        if status_code == 401 and not refresh_attempted:
+            refreshed_info, _ = self._refresh_routing_token(
+                sandbox_environment,
+                previous_token=routing_token,
+                require_endpoint=not bool(psc_endpoint),
+            )
+            if (
+                refreshed_info is not None
+                and _sandbox_routing_token_utils.should_retry_401(
+                    refreshed_info, routing_token
+                )
+            ):
+                url, routing_token, body = self._prepare_send_command_request(
+                    access_token=access_token,
+                    connection_info=refreshed_info,
+                    port=port,
+                    path=path,
+                    query_params=query_params,
+                    headers=headers,
+                    request_dict=request_dict,
+                    psc_endpoint=psc_endpoint,
+                )
+                used_connection_info = refreshed_info
+                _, http_response = self._execute_http_request(
+                    http_method, url, dict(headers), body
+                )
+        return http_response, used_connection_info
+
     def send_command(
         self,
         *,
@@ -1508,59 +1728,18 @@ class Sandboxes(_api_module.BaseModule):
         Returns:
             genai_types.HttpResponse: The response from the sandbox.
         """
-        headers = headers or {}
-        request_dict = request_dict or {}
-        connection_info = sandbox_environment.connection_info
-        if not connection_info:
-            raise ValueError("Connection info is not available.")
-        if psc_endpoint:
-            # VPC-SC path: PSC endpoint routes to the router pod, which serves
-            # plain HTTP on `port`.
-            endpoint = f"http://{psc_endpoint}:{port}"
-        elif connection_info.load_balancer_hostname:
-            endpoint = "https://" + connection_info.load_balancer_hostname
-        elif connection_info.load_balancer_ip:
-            endpoint = "http://" + connection_info.load_balancer_ip
-        else:
-            raise ValueError(
-                "No data-plane endpoint available. Non-VPC-SC sandboxes populate"
-                " connection_info.load_balancer_hostname; VPC-SC sandboxes require"
-                " the caller to pass psc_endpoint (the host of the forwarding"
-                " rule targeting connection_info.service_attachment)."
-            )
-
-        routing_token = connection_info.routing_token
-        if not routing_token:
-            raise ValueError("Routing token is not available.")
-
-        path = path or ""
-        if query_params:
-            path = f"{path}?{urlencode(query_params)}"
-        headers["Authorization"] = f"Bearer {access_token}"
-        headers["X-Sandbox-Routing-Token"] = routing_token
-        headers["X-Sandbox-Port"] = port
-        url = endpoint + path if path.startswith("/") else endpoint + "/" + path
-        # The sandbox data plane authenticates via the Authorization,
-        # X-Sandbox-Routing-Token and X-Sandbox-Port headers set above, not via
-        # ADC. Routing this through genai.Client(vertexai=True) builds an
-        # authorized session with no credentials, whose request() then fails with
-        # "'NoneType' object has no attribute 'before_request'". Issue the request
-        # directly instead, mirroring generate_access_token above which also talks
-        # to a non-aiplatform endpoint with plain requests.
-        body = None
-        if request_dict:
-            body = json.dumps(request_dict)
-            headers.setdefault("Content-Type", "application/json")
-        response = requests.request(
-            http_method,
-            url,
+        http_response, _ = self._send_command_with_connection_info(
+            http_method=http_method,
+            access_token=access_token,
+            sandbox_environment=sandbox_environment,
+            port=port,
+            path=path,
+            query_params=query_params,
             headers=headers,
-            data=body,
+            request_dict=request_dict,
+            psc_endpoint=psc_endpoint,
         )
-        return genai_types.HttpResponse(
-            headers=dict(response.headers),
-            body=response.text,
-        )
+        return http_response
 
     def generate_browser_ws_headers(
         self,
@@ -1595,19 +1774,24 @@ class Sandboxes(_api_module.BaseModule):
             tuple[str, dict[str, str]]: A tuple containing the websocket URL and
             the headers for websocket upgrade.
         """
-        connection_info, ws_base_url = self._resolve_ws_base_url(
-            sandbox_environment=sandbox_environment,
+        self._resolve_ws_base_url(
+            connection_info=sandbox_environment.connection_info,
             port=port,
             psc_endpoint=psc_endpoint,
         )
 
         http_access_token = self.generate_access_token(service_account_email, timeout)
-        response = self.send_command(
+        response, used_connection_info = self._send_command_with_connection_info(
             http_method="GET",
             access_token=http_access_token,
             sandbox_environment=sandbox_environment,
             port=port,
             path="/cdp_ws_endpoint",
+            psc_endpoint=psc_endpoint,
+        )
+        ws_base_url = self._resolve_ws_base_url(
+            connection_info=used_connection_info,
+            port=port,
             psc_endpoint=psc_endpoint,
         )
         ws_url = self._parse_ws_endpoint_url(
@@ -1618,9 +1802,10 @@ class Sandboxes(_api_module.BaseModule):
         # port 9222 is the default port for the browser websocket endpoint.
         ws_access_token = self.generate_access_token(service_account_email, timeout)
 
+        routing_token = used_connection_info.routing_token
         return ws_url, self._build_ws_upgrade_headers(
             ws_access_token=ws_access_token,
-            routing_token=connection_info.routing_token,
+            routing_token=routing_token,
         )
 
 
@@ -2651,6 +2836,105 @@ class AsyncSandboxes(_api_module.BaseModule):
             timeout,
         )
 
+    def _refresh_state_owner(self) -> object:
+        return _sandbox_routing_token_utils.refresh_state_owner_for(self)
+
+    async def _refresh_routing_token(
+        self,
+        sandbox_environment: types.SandboxEnvironment,
+        *,
+        previous_token: Optional[str] = None,
+        require_endpoint: bool = True,
+    ) -> tuple[Optional[types.SandboxEnvironmentConnectionInfo], bool]:
+        return await _sandbox_routing_token_utils.refresh_routing_token_async(
+            owner=self._refresh_state_owner(),
+            sandbox_environment=sandbox_environment,
+            get_fn=self.get,
+            logger=logger,
+            previous_token=previous_token,
+            require_endpoint=require_endpoint,
+        )
+
+    async def _send_command_with_connection_info(
+        self,
+        *,
+        http_method: str,
+        access_token: str,
+        sandbox_environment: types.SandboxEnvironment,
+        port: str = "8080",
+        path: Optional[str] = None,
+        query_params: Optional[dict[str, object]] = None,
+        headers: Optional[dict[str, str]] = None,
+        request_dict: Optional[dict[str, object]] = None,
+        psc_endpoint: Optional[str] = None,
+    ) -> tuple[genai_types.HttpResponse, types.SandboxEnvironmentConnectionInfo]:
+        request_headers = dict(headers) if headers is not None else {}
+        request_body = dict(request_dict) if request_dict is not None else {}
+        connection_info = sandbox_environment.connection_info
+        refresh_attempted = False
+        if (
+            connection_info
+            and connection_info.routing_token
+            and Sandboxes._is_routing_token_expiring(connection_info.routing_token)
+        ):
+            refreshed_info, refresh_attempted = await self._refresh_routing_token(
+                sandbox_environment,
+                require_endpoint=not bool(psc_endpoint),
+            )
+            if refreshed_info is not None:
+                connection_info = refreshed_info
+        if not connection_info:
+            raise ValueError("Connection info is not available.")
+        url, routing_token, body = Sandboxes._prepare_send_command_request(
+            access_token=access_token,
+            connection_info=connection_info,
+            port=port,
+            path=path,
+            query_params=query_params,
+            headers=request_headers,
+            request_dict=request_body,
+            psc_endpoint=psc_endpoint,
+        )
+        used_connection_info = connection_info
+        status_code, http_response = await asyncio.to_thread(
+            Sandboxes._execute_http_request,
+            http_method,
+            url,
+            dict(request_headers),
+            body,
+        )
+        if status_code == 401 and not refresh_attempted:
+            refreshed_info, _ = await self._refresh_routing_token(
+                sandbox_environment,
+                previous_token=routing_token,
+                require_endpoint=not bool(psc_endpoint),
+            )
+            if (
+                refreshed_info is not None
+                and _sandbox_routing_token_utils.should_retry_401(
+                    refreshed_info, routing_token
+                )
+            ):
+                url, routing_token, body = Sandboxes._prepare_send_command_request(
+                    access_token=access_token,
+                    connection_info=refreshed_info,
+                    port=port,
+                    path=path,
+                    query_params=query_params,
+                    headers=request_headers,
+                    request_dict=request_body,
+                    psc_endpoint=psc_endpoint,
+                )
+                used_connection_info = refreshed_info
+                _, http_response = await asyncio.to_thread(
+                    Sandboxes._execute_http_request,
+                    http_method,
+                    url,
+                    dict(request_headers),
+                    body,
+                )
+        return http_response, used_connection_info
+
     async def send_command(
         self,
         *,
@@ -2691,19 +2975,18 @@ class AsyncSandboxes(_api_module.BaseModule):
         Returns:
             genai_types.HttpResponse: The response from the sandbox.
         """
-        sync_sandboxes = Sandboxes(api_client_=self._api_client)
-        return await asyncio.to_thread(
-            sync_sandboxes.send_command,
+        http_response, _ = await self._send_command_with_connection_info(
             http_method=http_method,
             access_token=access_token,
             sandbox_environment=sandbox_environment,
             port=port,
             path=path,
             query_params=query_params,
-            headers=dict(headers) if headers is not None else None,
-            request_dict=dict(request_dict) if request_dict is not None else None,
+            headers=headers,
+            request_dict=request_dict,
             psc_endpoint=psc_endpoint,
         )
+        return http_response
 
     async def generate_browser_ws_headers(
         self,
@@ -2734,9 +3017,8 @@ class AsyncSandboxes(_api_module.BaseModule):
             tuple[str, dict[str, str]]: A tuple containing the websocket URL and
             the headers for websocket upgrade.
         """
-        sync_sandboxes = Sandboxes(api_client_=self._api_client)
-        connection_info, ws_base_url = sync_sandboxes._resolve_ws_base_url(
-            sandbox_environment=sandbox_environment,
+        Sandboxes._resolve_ws_base_url(
+            connection_info=sandbox_environment.connection_info,
             port=port,
             psc_endpoint=psc_endpoint,
         )
@@ -2744,7 +3026,7 @@ class AsyncSandboxes(_api_module.BaseModule):
         http_access_token = await self.generate_access_token(
             service_account_email, timeout
         )
-        response = await self.send_command(
+        response, used_connection_info = await self._send_command_with_connection_info(
             http_method="GET",
             access_token=http_access_token,
             sandbox_environment=sandbox_environment,
@@ -2752,7 +3034,12 @@ class AsyncSandboxes(_api_module.BaseModule):
             path="/cdp_ws_endpoint",
             psc_endpoint=psc_endpoint,
         )
-        ws_url = sync_sandboxes._parse_ws_endpoint_url(
+        ws_base_url = Sandboxes._resolve_ws_base_url(
+            connection_info=used_connection_info,
+            port=port,
+            psc_endpoint=psc_endpoint,
+        )
+        ws_url = Sandboxes._parse_ws_endpoint_url(
             ws_base_url=ws_base_url,
             response=response,
             require_body=True,
@@ -2763,7 +3050,8 @@ class AsyncSandboxes(_api_module.BaseModule):
             service_account_email, timeout
         )
 
-        return ws_url, sync_sandboxes._build_ws_upgrade_headers(
+        routing_token = used_connection_info.routing_token
+        return ws_url, Sandboxes._build_ws_upgrade_headers(
             ws_access_token=ws_access_token,
-            routing_token=connection_info.routing_token,
+            routing_token=routing_token,
         )
