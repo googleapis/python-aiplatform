@@ -2534,6 +2534,84 @@ class TestPipelineJob:
         assert mock_pipeline_v1beta1_service_get.call_count == 1
         assert mock_pipeline_v1beta1_service_create.call_count == 2
 
+    @pytest.mark.parametrize(
+        "job_spec",
+        [_TEST_PIPELINE_SPEC_JSON, _TEST_PIPELINE_SPEC_YAML, _TEST_PIPELINE_JOB],
+    )
+    def test_submit_v1beta1_pipeline_job_raises_when_pipeline_bucket_belongs_to_another_project(
+        self,
+        mock_load_yaml_and_json,
+        job_spec,
+        mock_pipeline_v1beta1_service_create,
+    ):
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            credentials=_TEST_CREDENTIALS,
+        )
+
+        job = preview_pipeline_jobs._PipelineJob(
+            display_name=_TEST_PIPELINE_JOB_DISPLAY_NAME,
+            template_path=_TEST_TEMPLATE_PATH,
+            job_id=_TEST_PIPELINE_JOB_ID,
+            pipeline_root=_TEST_GCS_OUTPUT_DIRECTORY,
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+        )
+
+        with mock.patch.object(
+            gcs_utils,
+            "create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist",
+            side_effect=gcs_utils.BucketOwnershipError("not owned"),
+        ):
+            with pytest.raises(gcs_utils.BucketOwnershipError):
+                job.submit(
+                    service_account=_TEST_SERVICE_ACCOUNT,
+                    network=_TEST_NETWORK,
+                )
+
+        mock_pipeline_v1beta1_service_create.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "job_spec",
+        [_TEST_PIPELINE_SPEC_JSON, _TEST_PIPELINE_SPEC_YAML, _TEST_PIPELINE_JOB],
+    )
+    def test_rerun_v1beta1_pipeline_job_raises_when_pipeline_bucket_belongs_to_another_project(
+        self,
+        mock_load_yaml_and_json,
+        job_spec,
+        mock_pipeline_v1beta1_service_create,
+        mock_pipeline_v1beta1_service_get,
+    ):
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            credentials=_TEST_CREDENTIALS,
+        )
+
+        job = preview_pipeline_jobs._PipelineJob(
+            display_name=_TEST_PIPELINE_JOB_DISPLAY_NAME,
+            template_path=_TEST_TEMPLATE_PATH,
+            job_id=_TEST_PIPELINE_JOB_ID,
+            pipeline_root=_TEST_GCS_OUTPUT_DIRECTORY,
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+        )
+
+        with mock.patch.object(
+            gcs_utils,
+            "create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist",
+            side_effect=gcs_utils.BucketOwnershipError("not owned"),
+        ):
+            with pytest.raises(gcs_utils.BucketOwnershipError):
+                job.rerun(
+                    original_pipelinejob_name=_TEST_PIPELINE_JOB_NAME,
+                    pipeline_task_rerun_configs=[],
+                )
+
+        mock_pipeline_v1beta1_service_get.assert_not_called()
+        mock_pipeline_v1beta1_service_create.assert_not_called()
+
     @pytest.mark.usefixtures(
         "mock_pipeline_v1beta1_service_create",
         "mock_pipeline_v1beta1_service_get_with_task_details",

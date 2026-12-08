@@ -814,6 +814,67 @@ class TestGcsUtils:
                 )
         assert output == "gs://my-bucket/output_artifacts/"
 
+    @patch.object(
+        storage.Bucket, "exists", side_effect=Exception("403 Forbidden")
+    )
+    @patch.object(storage, "Client")
+    def test_create_gcs_bucket_for_pipeline_artifacts_exists_error_raises_for_generated_name(
+        self, mock_storage_client, mock_bucket_exists
+    ):
+        with patch.object(
+            gcs_utils, "_get_bucket_project_numbers", return_value=(None, "222")
+        ), patch.object(
+            gcs_utils.initializer.global_config, "_enforce_bucket_ownership", None
+        ):
+            with pytest.raises(gcs_utils.BucketOwnershipError):
+                gcs_utils.create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist(
+                    project="test-project",
+                    location="us-central1",
+                )
+        mock_storage_client.return_value.create_bucket.assert_not_called()
+
+    @patch.object(storage.Bucket, "exists", return_value=False)
+    @patch.object(storage, "Client")
+    def test_create_gcs_bucket_for_pipeline_artifacts_create_conflict_raises_for_generated_name(
+        self, mock_storage_client, mock_bucket_exists
+    ):
+        mock_storage_client.return_value.create_bucket.side_effect = Exception(
+            "409 Conflict"
+        )
+        with patch.object(
+            gcs_utils, "_get_bucket_project_numbers", return_value=("111", "222")
+        ), patch.object(
+            gcs_utils.initializer.global_config, "_enforce_bucket_ownership", None
+        ):
+            with pytest.raises(gcs_utils.BucketOwnershipError):
+                gcs_utils.create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist(
+                    project="test-project",
+                    location="us-central1",
+                )
+
+    @patch.object(storage.Bucket, "exists", return_value=True)
+    @patch.object(storage, "Client")
+    def test_create_gcs_bucket_for_pipeline_artifacts_raises_for_generated_name_different_project(
+        self, mock_storage_client, mock_bucket_exists
+    ):
+        output_artifacts_gcs_dir = (
+            gcs_utils.generate_gcs_directory_for_pipeline_artifacts(
+                project="job-project", location="us-central1"
+            )
+        )
+        with patch.object(
+            gcs_utils, "_get_bucket_project_numbers", return_value=("111", "222")
+        ), patch.object(
+            gcs_utils.initializer.global_config, "_enforce_bucket_ownership", None
+        ):
+            with pytest.raises(gcs_utils.BucketOwnershipError):
+                gcs_utils.create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist(
+                    output_artifacts_gcs_dir=output_artifacts_gcs_dir,
+                    project="schedule-project",
+                    location="us-east1",
+                )
+        mock_storage_client.return_value.create_bucket.assert_not_called()
+
     def test_download_from_gcs_dir(
         self, mock_storage_client_list_blobs, mock_storage_blob_download_to_filename
     ):

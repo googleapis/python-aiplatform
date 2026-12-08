@@ -477,6 +477,25 @@ class _PipelineJob(
 
         if reserved_ip_ranges:
             gca_resouce.reserved_ip_ranges = reserved_ip_ranges
+
+        try:
+            output_artifacts_gcs_dir = gca_resouce.runtime_config.gcs_output_directory
+            assert output_artifacts_gcs_dir
+            utils.gcs_utils.create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist(
+                output_artifacts_gcs_dir=output_artifacts_gcs_dir,
+                service_account=gca_resouce.service_account,
+                project=self.project,
+                location=self.location,
+                credentials=self.credentials,
+            )
+        except utils.gcs_utils.BucketOwnershipError:
+            raise
+        except:  # noqa: E722
+            _LOGGER.exception(
+                "Error when trying to get or create a GCS bucket for the"
+                " pipeline output artifacts"
+            )
+
         user_project = initializer.global_config.project
         user_location = initializer.global_config.location
         parent = initializer.global_config.common_location_path(
@@ -561,6 +580,25 @@ class _PipelineJob(
 
         if reserved_ip_ranges:
             gca_resouce.reserved_ip_ranges = reserved_ip_ranges
+
+        try:
+            output_artifacts_gcs_dir = gca_resouce.runtime_config.gcs_output_directory
+            assert output_artifacts_gcs_dir
+            utils.gcs_utils.create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist(
+                output_artifacts_gcs_dir=output_artifacts_gcs_dir,
+                service_account=gca_resouce.service_account,
+                project=self.project,
+                location=self.location,
+                credentials=self.credentials,
+            )
+        except utils.gcs_utils.BucketOwnershipError:
+            raise
+        except:  # noqa: E722
+            _LOGGER.exception(
+                "Error when trying to get or create a GCS bucket for the"
+                " pipeline output artifacts"
+            )
+
         user_project = initializer.global_config.project
         user_location = initializer.global_config.location
         parent = initializer.global_config.common_location_path(

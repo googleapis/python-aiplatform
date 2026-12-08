@@ -25,7 +25,7 @@ import logging
 import os
 import pathlib
 import tempfile
-from typing import Optional, Tuple, TYPE_CHECKING
+from typing import Optional, Set, Tuple, TYPE_CHECKING
 import warnings
 
 from google.auth import credentials as auth_credentials
@@ -61,6 +61,7 @@ if _GCS_VERSION < Version("3.0.0"):
     )
 
 _DEFAULT_STAGING_BUCKET_SALT = str(uuid.uuid4())
+_SDK_GENERATED_PIPELINE_BUCKETS: Set[str] = set()
 
 
 class BucketOwnershipError(ValueError):
@@ -396,6 +397,7 @@ def generate_gcs_directory_for_pipeline_artifacts(
     pipelines_bucket_name = (
         project + "-vertex-pipelines-" + location + "-" + _DEFAULT_STAGING_BUCKET_SALT
     )[:63].rstrip("-")
+    _SDK_GENERATED_PIPELINE_BUCKETS.add(pipelines_bucket_name)
     output_artifacts_gcs_dir = "gs://" + pipelines_bucket_name + "/output_artifacts/"
     return output_artifacts_gcs_dir
 
@@ -448,13 +450,47 @@ def create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist(
         client=storage_client,
     )
 
-    if not pipelines_bucket.exists():
-        _logger.info(f'Creating GCS bucket for pipelines: "{pipelines_bucket.name}"')
-        pipelines_bucket = storage_client.create_bucket(
-            bucket_or_name=pipelines_bucket,
-            project=project,
-            location=location,
+    # PipelineJob generates its default pipeline_root before calling this
+    # function, so compare bucket names instead of checking for None.
+    default_bucket_prefix = (
+        f"{project}-vertex-pipelines-{location}"[:63].rstrip("-")
+        if project and location
+        else ""
+    )
+    is_sdk_generated = (
+        pipelines_bucket.name in _SDK_GENERATED_PIPELINE_BUCKETS
+        or pipelines_bucket.name
+        == bucket_from_uri(
+            uri=default_output_artifacts_gcs_dir,
+            client=storage_client,
+        ).name
+        or (
+            bool(default_bucket_prefix)
+            and pipelines_bucket.name.startswith(default_bucket_prefix)
         )
+    )
+
+    try:
+        bucket_exists = pipelines_bucket.exists()
+    except Exception:
+        bucket_exists = True
+
+    if not bucket_exists:
+        _logger.info(f'Creating GCS bucket for pipelines: "{pipelines_bucket.name}"')
+        try:
+            pipelines_bucket = storage_client.create_bucket(
+                bucket_or_name=pipelines_bucket,
+                project=project,
+                location=location,
+            )
+        except Exception:
+            _check_pipeline_bucket_ownership(
+                pipelines_bucket,
+                project,
+                storage_client,
+                is_sdk_generated=is_sdk_generated,
+            )
+            raise
         # Giving the service account read and write access to the new bucket
         # Workaround for error: "Failed to create pipeline job. Error: Service account `NNNNNNNN-compute@developer.gserviceaccount.com`
         # does not have `[storage.objects.get, storage.objects.create]` IAM permission(s) to the bucket `xxxxxxxx-vertex-pipelines-us-central1`.
@@ -472,15 +508,6 @@ def create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist(
         )
         pipelines_bucket.set_iam_policy(bucket_iam_policy)
     else:
-        # PipelineJob generates its default pipeline_root before calling this
-        # function, so compare bucket names instead of checking for None.
-        is_sdk_generated = (
-            pipelines_bucket.name
-            == bucket_from_uri(
-                uri=default_output_artifacts_gcs_dir,
-                client=storage_client,
-            ).name
-        )
         _check_pipeline_bucket_ownership(
             pipelines_bucket,
             project,

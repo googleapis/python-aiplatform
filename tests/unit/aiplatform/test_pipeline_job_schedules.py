@@ -1497,6 +1497,141 @@ class TestPipelineJobSchedule:
         assert pipeline_job_schedule.project == "managed-pipeline-test"
         assert pipeline_job_schedule.location == "europe-west4"
 
+    @pytest.mark.parametrize(
+        "job_spec",
+        [_TEST_PIPELINE_SPEC_JSON, _TEST_PIPELINE_SPEC_YAML, _TEST_PIPELINE_JOB],
+    )
+    def test_create_schedule_calls_gcs_utils_get_or_create_with_correct_arguments(
+        self,
+        mock_schedule_service_create,
+        mock_schedule_service_get,
+        mock_schedule_bucket_exists,
+        job_spec,
+        mock_load_yaml_and_json,
+    ):
+        job = pipeline_jobs.PipelineJob(
+            display_name=_TEST_PIPELINE_JOB_DISPLAY_NAME,
+            template_path=_TEST_TEMPLATE_PATH,
+            parameter_values=_TEST_PIPELINE_PARAMETER_VALUES,
+            input_artifacts=_TEST_PIPELINE_INPUT_ARTIFACTS,
+            enable_caching=True,
+            project=_TEST_PROJECT,
+            pipeline_root=_TEST_GCS_OUTPUT_DIRECTORY,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+        )
+
+        pipeline_job_schedule = pipeline_job_schedules.PipelineJobSchedule(
+            pipeline_job=job,
+            display_name=_TEST_PIPELINE_JOB_SCHEDULE_DISPLAY_NAME,
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+        )
+
+        pipeline_job_schedule.create(
+            cron=_TEST_PIPELINE_JOB_SCHEDULE_CRON,
+            service_account=_TEST_SERVICE_ACCOUNT,
+            network=_TEST_NETWORK,
+        )
+
+        mock_schedule_bucket_exists.assert_called_once_with(
+            output_artifacts_gcs_dir=_TEST_GCS_OUTPUT_DIRECTORY,
+            service_account=_TEST_SERVICE_ACCOUNT,
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+        )
+
+    @pytest.mark.parametrize(
+        "job_spec",
+        [_TEST_PIPELINE_SPEC_JSON, _TEST_PIPELINE_SPEC_YAML, _TEST_PIPELINE_JOB],
+    )
+    @pytest.mark.parametrize(
+        "schedule_mode",
+        [
+            "schedule_create",
+            "preview_schedule_create",
+            "job_create_schedule",
+            "preview_job_create_schedule",
+        ],
+    )
+    def test_create_schedule_raises_when_pipeline_bucket_belongs_to_another_project(
+        self,
+        mock_schedule_service_create,
+        mock_schedule_service_get,
+        job_spec,
+        schedule_mode,
+        mock_load_yaml_and_json,
+    ):
+        job_cls = (
+            preview_pipeline_jobs._PipelineJob
+            if schedule_mode == "preview_job_create_schedule"
+            else pipeline_jobs.PipelineJob
+        )
+        job = job_cls(
+            display_name=_TEST_PIPELINE_JOB_DISPLAY_NAME,
+            template_path=_TEST_TEMPLATE_PATH,
+            parameter_values=_TEST_PIPELINE_PARAMETER_VALUES,
+            input_artifacts=_TEST_PIPELINE_INPUT_ARTIFACTS,
+            enable_caching=True,
+            project=_TEST_PROJECT,
+            pipeline_root=_TEST_GCS_OUTPUT_DIRECTORY,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+        )
+
+        with mock.patch.object(
+            gcs_utils,
+            "create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist",
+            side_effect=gcs_utils.BucketOwnershipError("not owned"),
+        ):
+            with pytest.raises(gcs_utils.BucketOwnershipError):
+                if schedule_mode == "schedule_create":
+                    schedule = pipeline_job_schedules.PipelineJobSchedule(
+                        pipeline_job=job,
+                        display_name=_TEST_PIPELINE_JOB_SCHEDULE_DISPLAY_NAME,
+                        project=_TEST_PROJECT,
+                        location=_TEST_LOCATION,
+                        credentials=_TEST_CREDENTIALS,
+                    )
+                    schedule.create(
+                        cron=_TEST_PIPELINE_JOB_SCHEDULE_CRON,
+                        service_account=_TEST_SERVICE_ACCOUNT,
+                        network=_TEST_NETWORK,
+                    )
+                elif schedule_mode == "preview_schedule_create":
+                    schedule = (
+                        preview_pipeline_job_schedules.PipelineJobSchedule(
+                            pipeline_job=job,
+                            display_name=_TEST_PIPELINE_JOB_SCHEDULE_DISPLAY_NAME,
+                            project=_TEST_PROJECT,
+                            location=_TEST_LOCATION,
+                            credentials=_TEST_CREDENTIALS,
+                        )
+                    )
+                    schedule.create(
+                        cron_expression=_TEST_PIPELINE_JOB_SCHEDULE_CRON,
+                        service_account=_TEST_SERVICE_ACCOUNT,
+                        network=_TEST_NETWORK,
+                    )
+                elif schedule_mode == "job_create_schedule":
+                    job.create_schedule(
+                        display_name=_TEST_PIPELINE_JOB_SCHEDULE_DISPLAY_NAME,
+                        cron=_TEST_PIPELINE_JOB_SCHEDULE_CRON,
+                        service_account=_TEST_SERVICE_ACCOUNT,
+                        network=_TEST_NETWORK,
+                    )
+                else:
+                    job.create_schedule(
+                        display_name=_TEST_PIPELINE_JOB_SCHEDULE_DISPLAY_NAME,
+                        cron_expression=_TEST_PIPELINE_JOB_SCHEDULE_CRON,
+                        service_account=_TEST_SERVICE_ACCOUNT,
+                        network=_TEST_NETWORK,
+                    )
+
+        mock_schedule_service_create.assert_not_called()
+
     @pytest.mark.usefixtures("mock_schedule_service_get")
     def test_get_schedule(self, mock_schedule_service_get):
         aiplatform.init(project=_TEST_PROJECT)

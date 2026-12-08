@@ -27,6 +27,7 @@ from google.cloud.aiplatform.schedules import (
     _Schedule,
 )
 from google.cloud.aiplatform import utils
+from google.cloud.aiplatform.utils import gcs_utils
 from google.cloud.aiplatform.compat.types import (
     schedule as gca_schedule,
 )
@@ -266,6 +267,25 @@ class PipelineJobSchedule(
         if network:
             self._gca_resource.create_pipeline_job_request.pipeline_job.network = (
                 network
+            )
+
+        try:
+            pipeline_job = self._gca_resource.create_pipeline_job_request.pipeline_job
+            output_artifacts_gcs_dir = pipeline_job.runtime_config.gcs_output_directory
+            assert output_artifacts_gcs_dir
+            gcs_utils.create_gcs_bucket_for_pipeline_artifacts_if_it_does_not_exist(
+                output_artifacts_gcs_dir=output_artifacts_gcs_dir,
+                service_account=pipeline_job.service_account,
+                project=self.project,
+                location=self.location,
+                credentials=self.credentials,
+            )
+        except gcs_utils.BucketOwnershipError:
+            raise
+        except:  # noqa: E722
+            _LOGGER.exception(
+                "Error when trying to get or create a GCS bucket for the"
+                " pipeline output artifacts"
             )
 
         _LOGGER.log_create_with_lro(self.__class__)
