@@ -16,6 +16,7 @@
 #
 """Python functions which run only within a Jupyter or Colab notebook."""
 
+import html
 import random
 import string
 import sys
@@ -153,7 +154,11 @@ def display_explanations(
 
     for _, row in df.iterrows():
         for col in df.columns:
-            display(HTML(f"<div style='{style}'><h4>{col}:</h4>{row[col]}</div>"))
+            escaped_col = html.escape(str(col))
+            escaped_val = html.escape(str(row[col]))
+            display(
+                HTML(f"<div style='{style}'><h4>{escaped_col}:</h4>{escaped_val}</div>")
+            )
         display(HTML("<hr>"))
 
 

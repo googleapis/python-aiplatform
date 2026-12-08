@@ -48,6 +48,7 @@ from vertexai import generative_models
 from vertexai.evaluation import _base as eval_base
 from vertexai.evaluation import _evaluation
 from vertexai.evaluation import eval_task
+from vertexai.evaluation import notebook_utils
 from vertexai.evaluation import utils
 from vertexai.evaluation.metrics import _rouge
 from vertexai.evaluation.metrics import metric_prompt_template
@@ -63,6 +64,9 @@ from vertexai.preview.evaluation import (
 )
 from vertexai.preview.evaluation import (
     constants as constants_preview,
+)
+from vertexai.preview.evaluation import (
+    notebook_utils as notebook_utils_preview,
 )
 from vertexai.preview.evaluation import utils as utils_preview
 from vertexai.preview.evaluation.metrics import (
@@ -821,12 +825,17 @@ def mock_storage_blob_from_string():
 class TestEvaluation:
     def setup_method(self):
         from google.cloud.aiplatform import pipeline_jobs
+
         vertexai.init(
             project=_TEST_PROJECT,
             location=_TEST_LOCATION,
         )
-        self._job_wait_patcher = mock.patch.object(pipeline_jobs, "_JOB_WAIT_TIME", 0.05)
-        self._log_wait_patcher = mock.patch.object(pipeline_jobs, "_LOG_WAIT_TIME", 0.05)
+        self._job_wait_patcher = mock.patch.object(
+            pipeline_jobs, "_JOB_WAIT_TIME", 0.05
+        )
+        self._log_wait_patcher = mock.patch.object(
+            pipeline_jobs, "_LOG_WAIT_TIME", 0.05
+        )
         self._job_wait_patcher.start()
         self._log_wait_patcher.start()
 
@@ -1848,12 +1857,17 @@ class TestEvaluation:
 class TestAgentEvaluation:
     def setup_method(self):
         from google.cloud.aiplatform import pipeline_jobs
+
         vertexai.init(
             project=_TEST_PROJECT,
             location=_TEST_LOCATION,
         )
-        self._job_wait_patcher = mock.patch.object(pipeline_jobs, "_JOB_WAIT_TIME", 0.05)
-        self._log_wait_patcher = mock.patch.object(pipeline_jobs, "_LOG_WAIT_TIME", 0.05)
+        self._job_wait_patcher = mock.patch.object(
+            pipeline_jobs, "_JOB_WAIT_TIME", 0.05
+        )
+        self._log_wait_patcher = mock.patch.object(
+            pipeline_jobs, "_LOG_WAIT_TIME", 0.05
+        )
         self._job_wait_patcher.start()
         self._log_wait_patcher.start()
 
@@ -1902,9 +1916,10 @@ class TestAgentEvaluation:
                 "coherence/explanation",
             ]
         )
-        assert sorted(
-            list(test_result.metrics_table["coherence/score"].to_list())
-        ) == [4, 5]
+        assert sorted(list(test_result.metrics_table["coherence/score"].to_list())) == [
+            4,
+            5,
+        ]
         assert list(test_result.metrics_table["coherence/explanation"].to_list()) == [
             "explanation",
             "explanation",
@@ -3128,3 +3143,45 @@ class TestRubricGeneration:
 
         assert dataset_with_rubrics.equals(expected)
         assert dataset_with_rubrics.equals(expected)
+
+
+class TestNotebookUtils:
+
+    @pytest.mark.parametrize(
+        "module",
+        [notebook_utils, notebook_utils_preview],
+    )
+    def test_display_explanations_escapes_html(self, module):
+        rendered_html = []
+        mock_ipython = mock.MagicMock()
+        mock_ipython_display = mock.MagicMock()
+        mock_ipython_display.HTML.side_effect = lambda s: s
+        mock_ipython_display.display.side_effect = rendered_html.append
+        mock_ipython.display = mock_ipython_display
+
+        eval_result = eval_base.EvalResult(
+            summary_metrics={},
+            metrics_table=pd.DataFrame(
+                {
+                    "prompt": ["hello & goodbye"],
+                    "<script>alert('col')</script>": ["<img src=x onerror=alert(1)>"],
+                }
+            ),
+        )
+
+        with mock.patch.dict(
+            sys.modules,
+            {
+                "IPython": mock_ipython,
+                "IPython.display": mock_ipython_display,
+            },
+        ):
+            with mock.patch.object(module, "is_ipython_available", return_value=True):
+                module.display_explanations(eval_result=eval_result, num=1)
+
+        combined = "\n".join(rendered_html)
+        assert "<script>" not in combined
+        assert "<img " not in combined
+        assert "&lt;script&gt;alert(&#x27;col&#x27;)&lt;/script&gt;" in combined
+        assert "&lt;img src=x onerror=alert(1)&gt;" in combined
+        assert "hello &amp; goodbye" in combined
