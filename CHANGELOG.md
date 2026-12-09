@@ -1,5 +1,21 @@
 # Changelog
 
+## [2.12.0](https://github.com/googleapis/python-aiplatform/compare/v2.11.0...v2.12.0) (2026-12-08)
+
+
+### Features
+
+* **agentplatform:** Use the top-level Memory Bank API in `client.memory_banks`. ([3f2e990](https://github.com/googleapis/python-aiplatform/commit/3f2e990eba399dcc0a35508902082e7c546b1a12))
+
+
+### Bug Fixes
+
+* Auto-refresh expiring sandbox routing tokens in Python SDK ([ea7681b](https://github.com/googleapis/python-aiplatform/commit/ea7681bc72754d31ad7e8c89576f6f2adebd5b56))
+* Escape HTML in evaluation display_explanations notebook output ([133b619](https://github.com/googleapis/python-aiplatform/commit/133b61991f63787322d378434df89701a1ba3d22))
+* GenAI Client(evals) - Add HTTP 529 to retryable status codes ([b552013](https://github.com/googleapis/python-aiplatform/commit/b552013dc36ed8193a8507028a7f6e5e17f8f035))
+* GenAI Client(evals) - escape HTML labels in visualization reports ([8f90553](https://github.com/googleapis/python-aiplatform/commit/8f905531b4ccb5476ee6caa10b3ca487f715a764))
+* Verify pipeline output bucket ownership when scheduling and in preview PipelineJob ([5d7a7c3](https://github.com/googleapis/python-aiplatform/commit/5d7a7c395d018602d7c85fe5df2d3345e0258b6d))
+
 ## [2.11.0](https://github.com/googleapis/python-aiplatform/compare/v2.10.0...v2.11.0) (2026-12-03)
 
 
