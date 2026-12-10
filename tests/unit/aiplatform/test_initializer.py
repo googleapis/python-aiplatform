@@ -25,6 +25,8 @@ import pytest
 
 import google.auth
 from google.auth import credentials
+from google.cloud import aiplatform
+import vertexai
 from google.cloud.aiplatform import initializer
 from google.cloud.aiplatform.metadata.metadata import _experiment_tracker
 from google.cloud.aiplatform.constants import base as constants
@@ -35,6 +37,11 @@ from google.cloud.aiplatform.compat.services import (
     prediction_service_client_v1beta1,
 )
 import constants as test_constants
+
+try:
+    from google.auth.aio import credentials as async_credentials
+except ImportError:
+    async_credentials = None
 
 _TEST_PROJECT = test_constants.ProjectConstants._TEST_PROJECT
 _TEST_PROJECT_2 = "test-project-2"
@@ -609,6 +616,794 @@ class TestInit:
             headers = call_kwargs["headers"]
             for metadata_key in ["global_param", "request_param"]:
                 assert metadata_key in headers
+
+    def test_init_universe_domain_sets_and_defaults_transport_to_rest(self):
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location="u-test-region1",
+            universe_domain="example.com",
+        )
+        assert initializer.global_config.universe_domain == "example.com"
+        assert (
+            initializer.global_config.get_effective_universe_domain()
+            == "example.com"
+        )
+        assert initializer.global_config.location == "u-test-region1"
+        assert initializer.global_config._api_transport == "rest"
+
+    def test_vertexai_init_accepts_custom_universe_domain(self):
+        # Bind aiplatform/vertexai init to the reloaded global_config for this test.
+        with mock.patch.object(
+            aiplatform, "init", initializer.global_config.init
+        ), mock.patch.object(vertexai, "init", initializer.global_config.init):
+            vertexai.init(
+                project=_TEST_PROJECT,
+                location="u-test-region1",
+                universe_domain="example.com",
+            )
+            assert initializer.global_config.universe_domain == "example.com"
+            assert initializer.global_config.location == "u-test-region1"
+
+    @pytest.mark.parametrize("empty_universe", ["", "   "])
+    def test_init_empty_universe_domain_raises(self, empty_universe):
+        with pytest.raises(ValueError, match="universe_domain cannot be empty"):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location=_TEST_LOCATION,
+                universe_domain=empty_universe,
+            )
+
+    def test_get_effective_universe_domain_precedence_and_no_default_auth(self):
+        tpc_creds = credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = "cred.example.com"
+
+        with mock.patch.object(
+            google.auth, "default", side_effect=AssertionError("should not load")
+        ), mock.patch.dict(os.environ, {}, clear=True):
+            assert (
+                initializer.global_config.get_effective_universe_domain()
+                == constants.DEFAULT_UNIVERSE_DOMAIN
+            )
+            assert (
+                initializer.global_config.get_effective_universe_domain(
+                    credentials=tpc_creds
+                )
+                == "cred.example.com"
+            )
+
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "env.example.com"}, clear=True
+        ):
+            assert (
+                initializer.global_config.get_effective_universe_domain(
+                    credentials=tpc_creds
+                )
+                == "env.example.com"
+            )
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location="u-test-region1",
+                universe_domain="init.example.com",
+            )
+            assert (
+                initializer.global_config.get_effective_universe_domain(
+                    credentials=tpc_creds
+                )
+                == "init.example.com"
+            )
+            assert (
+                initializer.global_config.get_effective_universe_domain(
+                    universe_domain="arg.example.com",
+                    credentials=tpc_creds,
+                )
+                == "arg.example.com"
+            )
+
+    def test_missing_location_raises_under_custom_universe(self):
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}, clear=True
+        ):
+            initializer.global_config.init(project=_TEST_PROJECT)
+            with pytest.raises(ValueError, match="No location found"):
+                _ = initializer.global_config.location
+
+    def test_missing_location_keeps_default_on_googleapis(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                universe_domain=constants.DEFAULT_UNIVERSE_DOMAIN,
+            )
+            assert initializer.global_config.location == constants.DEFAULT_REGION
+
+    @pytest.mark.parametrize(
+        "init_location, location_override, api_path_override, expected_endpoint",
+        [
+            ("u-test-region1", None, None, "u-test-region1-aiplatform.example.com"),
+            ("global", None, None, "aiplatform.example.com"),
+            ("global", None, "custom-global.example.com", "custom-global.example.com"),
+            ("u-test-region1", "global", None, "aiplatform.example.com"),
+            ("global", "u-test-region1", None, "u-test-region1-aiplatform.example.com"),
+            ("us", None, None, "aiplatform.us.rep.example.com"),
+        ],
+    )
+    def test_get_client_options_custom_universe(
+        self,
+        init_location: str,
+        location_override: Optional[str],
+        api_path_override: Optional[str],
+        expected_endpoint: str,
+    ):
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location=init_location,
+            universe_domain="example.com",
+        )
+        opts = initializer.global_config.get_client_options(
+            location_override=location_override,
+            api_path_override=api_path_override,
+        )
+        assert opts.api_endpoint == expected_endpoint
+        assert opts.universe_domain == "example.com"
+
+    def test_get_storage_client_options_custom_and_default_universe(self):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            assert initializer.global_config.get_storage_client_options() is None
+
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location="u-test-region1",
+            universe_domain="example.com",
+        )
+        opts = initializer.global_config.get_storage_client_options()
+        assert opts is not None
+        assert opts.universe_domain == "example.com"
+        assert opts.api_endpoint == "https://storage.example.com"
+
+    @pytest.mark.parametrize("api_transport", [None, "rest", "grpc"])
+    def test_create_client_custom_universe_transport_and_scopes(self, api_transport):
+        class _FakeScopedCredentials(
+            credentials.Scoped, credentials.AnonymousCredentials
+        ):
+            def __init__(self, universe_domain: str, scopes=None):
+                super().__init__()
+                self._universe_domain = universe_domain
+                self._scopes = scopes
+
+            @property
+            def requires_scopes(self):
+                return not self._scopes
+
+            def with_scopes(self, scopes, default_scopes=None):
+                return _FakeScopedCredentials(
+                    universe_domain=self._universe_domain,
+                    scopes=list(scopes),
+                )
+
+        unscoped_creds = _FakeScopedCredentials(universe_domain="example.com")
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location="u-test-region1",
+            universe_domain="example.com",
+            credentials=unscoped_creds,
+            api_transport=api_transport,
+        )
+        client = initializer.global_config.create_client(
+            client_class=utils.ModelClientWithOverride,
+        )
+        expected_transport = "grpc" if api_transport == "grpc" else "rest"
+        if expected_transport == "rest":
+            assert client._api_transport == "rest"
+            assert (
+                client._transport._host
+                == "https://u-test-region1-aiplatform.example.com"
+            )
+        else:
+            assert client._api_transport is None
+            assert (
+                client._transport._host
+                == "u-test-region1-aiplatform.example.com:443"
+            )
+        assert client._transport._credentials.scopes == constants.DEFAULT_AUTHED_SCOPES
+
+    def test_universe_domain_parity_guard_rejects_mismatch(self):
+        gdu_creds = credentials.AnonymousCredentials()
+        gdu_creds._universe_domain = constants.DEFAULT_UNIVERSE_DOMAIN
+        tpc_creds = credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = "example.com"
+
+        with pytest.raises(ValueError, match="does not match credentials"):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location="u-test-region1",
+                universe_domain="example.com",
+                credentials=gdu_creds,
+            )
+
+        with pytest.raises(ValueError, match="does not match credentials"):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location=_TEST_LOCATION,
+                universe_domain=constants.DEFAULT_UNIVERSE_DOMAIN,
+                credentials=tpc_creds,
+            )
+
+        with pytest.raises(ValueError, match="does not match credentials"):
+            initializer.global_config.create_client(
+                client_class=utils.ModelClientWithOverride,
+                credentials=gdu_creds,
+                location_override="u-test-region1",
+                universe_domain="example.com",
+            )
+
+        with pytest.raises(ValueError, match="does not match credentials"):
+            initializer.global_config.create_client(
+                client_class=utils.ModelClientWithOverride,
+                credentials=tpc_creds,
+                location_override=_TEST_LOCATION,
+                universe_domain=constants.DEFAULT_UNIVERSE_DOMAIN,
+            )
+
+    def test_init_custom_universe_does_not_call_google_auth_default(self):
+        with mock.patch.object(
+            google.auth, "default", side_effect=AssertionError("should not load")
+        ):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location="u-test-region1",
+                universe_domain="example.com",
+            )
+            assert initializer.global_config.universe_domain == "example.com"
+
+    def test_explicit_googleapis_universe_still_validates_region(self):
+        with pytest.raises(ValueError, match="Unsupported region"):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location="u-test-region1",
+                universe_domain=constants.DEFAULT_UNIVERSE_DOMAIN,
+            )
+
+    def test_get_client_options_api_key_custom_universe(self):
+        """Verify api_key propagates alongside custom-universe endpoints."""
+        with mock.patch.dict(os.environ, {}, clear=True):
+            opts = initializer.global_config.get_client_options(
+                api_key="test-api-key",
+                universe_domain="example.com",
+            )
+            assert opts.api_endpoint == "aiplatform.example.com"
+            assert opts.api_key == "test-api-key"
+            assert opts.universe_domain == "example.com"
+
+            regional_opts = initializer.global_config.get_client_options(
+                location_override="u-test-region1",
+                api_key="test-api-key",
+                universe_domain="example.com",
+            )
+            assert regional_opts.api_endpoint == "u-test-region1-aiplatform.example.com"
+            assert regional_opts.api_key == "test-api-key"
+            assert regional_opts.universe_domain == "example.com"
+
+    @pytest.mark.parametrize(
+        "universe_arg, env_vars",
+        [
+            ("example.com", {}),
+            (None, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}),
+            (None, {}),
+        ],
+    )
+    def test_create_client_custom_universe_without_init_defaults_to_rest(
+        self,
+        universe_arg: Optional[str],
+        env_vars,
+    ):
+        """Verify create_client defaults to REST on custom universes without init."""
+        tpc_creds = credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = "example.com"
+
+        with mock.patch.dict(os.environ, env_vars, clear=True):
+            assert initializer.global_config._api_transport is None
+            client = initializer.global_config.create_client(
+                client_class=utils.ModelClientWithOverride,
+                credentials=tpc_creds,
+                location_override="u-test-region1",
+                universe_domain=universe_arg,
+            )
+            assert initializer.global_config._api_transport is None
+            assert client._api_transport == "rest"
+            assert (
+                client._transport._host
+                == "https://u-test-region1-aiplatform.example.com"
+            )
+
+    @pytest.mark.parametrize(
+        "init_location, location_override, api_path_override, expected_endpoint",
+        [
+            ("global", "us-central1", None, "aiplatform.googleapis.com"),
+            ("global", None, "custom.googleapis.com", "aiplatform.googleapis.com"),
+            ("us-central1", "global", None, "global-aiplatform.googleapis.com"),
+        ],
+    )
+    def test_get_client_options_googleapis_preserves_global_semantics(
+        self,
+        init_location: str,
+        location_override: Optional[str],
+        api_path_override: Optional[str],
+        expected_endpoint: str,
+    ):
+        """Verify googleapis.com keeps existing global-location endpoint behavior."""
+        with mock.patch.dict(os.environ, {}, clear=True):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location=init_location,
+            )
+            opts = initializer.global_config.get_client_options(
+                location_override=location_override,
+                api_path_override=api_path_override,
+            )
+            assert opts.api_endpoint == expected_endpoint
+            assert opts.universe_domain == constants.DEFAULT_UNIVERSE_DOMAIN
+
+    def test_create_client_googleapis_does_not_scope_credentials(self):
+        """Verify googleapis.com create_client leaves credentials untouched."""
+
+        class _UnscopedGduCredentials(
+            credentials.Scoped, credentials.AnonymousCredentials
+        ):
+            def __init__(self):
+                super().__init__()
+                self._universe_domain = constants.DEFAULT_UNIVERSE_DOMAIN
+                self.with_scopes_called = False
+
+            @property
+            def requires_scopes(self):
+                return True
+
+            def with_scopes(self, scopes, default_scopes=None):
+                self.with_scopes_called = True
+                return self
+
+        gdu_creds = _UnscopedGduCredentials()
+        with mock.patch.dict(os.environ, {}, clear=True):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location=_TEST_LOCATION,
+                credentials=gdu_creds,
+            )
+            client = initializer.global_config.create_client(
+                client_class=utils.ModelClientWithOverride,
+            )
+            assert not gdu_creds.with_scopes_called
+            assert client._transport._credentials is gdu_creds
+
+    def test_get_client_options_projectless_custom_universe_without_api_key_raises(
+        self,
+    ):
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with pytest.raises(ValueError, match="No location found"):
+                initializer.global_config.get_client_options(
+                    universe_domain="example.com"
+                )
+
+            initializer.global_config.init(universe_domain="example.com")
+            with pytest.raises(ValueError, match="No location found"):
+                initializer.global_config.get_client_options()
+
+            initializer.global_config.init(
+                universe_domain="example.com",
+                api_key="test-api-key",
+            )
+            opts = initializer.global_config.get_client_options()
+            assert opts.api_endpoint == "aiplatform.example.com"
+            assert opts.universe_domain == "example.com"
+
+    def test_per_call_custom_universe_without_location_raises(self):
+        tpc_creds = credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = "example.com"
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            initializer.global_config.init(project=_TEST_PROJECT)
+            with pytest.raises(ValueError, match="No location found"):
+                initializer.global_config.get_client_options(
+                    universe_domain="example.com"
+                )
+
+            with pytest.raises(ValueError, match="No location found"):
+                initializer.global_config.create_client(
+                    client_class=utils.ModelClientWithOverride,
+                    credentials=tpc_creds,
+                )
+
+    @pytest.mark.parametrize("env_var", ["GOOGLE_CLOUD_REGION", "CLOUD_ML_REGION"])
+    def test_per_call_custom_universe_reads_env_region(self, env_var: str):
+        tpc_creds = credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = "example.com"
+
+        with mock.patch.dict(os.environ, {env_var: "u-test-region1"}, clear=True):
+            initializer.global_config.init(project=_TEST_PROJECT)
+            opts = initializer.global_config.get_client_options(
+                universe_domain="example.com"
+            )
+            assert opts.api_endpoint == "u-test-region1-aiplatform.example.com"
+            assert opts.universe_domain == "example.com"
+
+            client = initializer.global_config.create_client(
+                client_class=utils.ModelClientWithOverride,
+                credentials=tpc_creds,
+            )
+            assert client._api_transport == "rest"
+            assert (
+                client._transport._host
+                == "https://u-test-region1-aiplatform.example.com"
+            )
+
+    def test_get_client_options_env_global_region_custom_and_googleapis(self):
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_REGION": "global"}, clear=True
+        ):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                universe_domain="example.com",
+            )
+            opts = initializer.global_config.get_client_options()
+            assert opts.api_endpoint == "aiplatform.example.com"
+            assert opts.universe_domain == "example.com"
+
+            override_opts = initializer.global_config.get_client_options(
+                api_path_override="custom-global.example.com"
+            )
+            assert override_opts.api_endpoint == "custom-global.example.com"
+
+            gdu_opts = initializer.global_config.get_client_options(
+                universe_domain=constants.DEFAULT_UNIVERSE_DOMAIN
+            )
+            assert gdu_opts.api_endpoint == "global-aiplatform.googleapis.com"
+            assert gdu_opts.universe_domain == constants.DEFAULT_UNIVERSE_DOMAIN
+
+    def test_get_client_options_per_call_googleapis_override_after_custom_init(self):
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            universe_domain="example.com",
+        )
+        with mock.patch.dict(os.environ, {}, clear=True):
+            opts = initializer.global_config.get_client_options(
+                universe_domain=constants.DEFAULT_UNIVERSE_DOMAIN
+            )
+            assert opts.api_endpoint == "us-central1-aiplatform.googleapis.com"
+            assert opts.universe_domain == constants.DEFAULT_UNIVERSE_DOMAIN
+
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_REGION": "u-test-region1"}, clear=True
+        ):
+            with pytest.raises(ValueError, match="Unsupported region"):
+                initializer.global_config.get_client_options(
+                    universe_domain=constants.DEFAULT_UNIVERSE_DOMAIN
+                )
+
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_REGION": _TEST_LOCATION_2}, clear=True
+        ):
+            opts = initializer.global_config.get_client_options(
+                universe_domain=constants.DEFAULT_UNIVERSE_DOMAIN
+            )
+            assert (
+                opts.api_endpoint
+                == f"{_TEST_LOCATION_2}-aiplatform.googleapis.com"
+            )
+            assert opts.universe_domain == constants.DEFAULT_UNIVERSE_DOMAIN
+
+    @pytest.mark.parametrize(
+        "followup_kwargs",
+        [
+            {"project": _TEST_PROJECT, "experiment": _TEST_EXPERIMENT},
+            {"experiment": _TEST_EXPERIMENT},
+            {"staging_bucket": _TEST_STAGING_BUCKET},
+            {"api_key": "test-api-key"},
+        ],
+    )
+    def test_init_custom_universe_preserves_explicit_grpc_across_reinit(
+        self, followup_kwargs
+    ):
+        tpc_creds = credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = "example.com"
+
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location="u-test-region1",
+            universe_domain="example.com",
+            credentials=tpc_creds,
+            api_transport="grpc",
+        )
+        with mock.patch.object(_experiment_tracker, "set_experiment", autospec=True):
+            initializer.global_config.init(**followup_kwargs)
+
+        assert initializer.global_config._api_transport == "grpc"
+        client = initializer.global_config.create_client(
+            client_class=utils.ModelClientWithOverride
+        )
+        assert client._api_transport is None
+        assert (
+            client._transport._host == "u-test-region1-aiplatform.example.com:443"
+        )
+
+    def test_init_custom_universe_projectless_grpc_with_api_key_and_project(self):
+        initializer.global_config.init(
+            universe_domain="example.com",
+            api_transport="grpc",
+        )
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            api_key="test-api-key",
+        )
+        assert initializer.global_config._api_transport == "grpc"
+
+    def test_init_custom_universe_projectless_grpc_switches_to_rest_for_api_key(self):
+        initializer.global_config.init(
+            universe_domain="example.com",
+            api_transport="grpc",
+        )
+        initializer.global_config.init(api_key="test-api-key")
+        assert initializer.global_config._api_transport == "rest"
+
+    def test_init_switch_from_gdu_default_to_custom_universe_sets_rest(self):
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+        )
+        assert initializer.global_config._api_transport is None
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location="u-test-region1",
+            universe_domain="example.com",
+        )
+        assert initializer.global_config._api_transport == "rest"
+
+    def test_init_custom_universe_global_location_followup_sets_rest(self):
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location="u-test-region1",
+            universe_domain="example.com",
+            api_transport="grpc",
+        )
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location="global",
+        )
+        assert initializer.global_config._api_transport == "rest"
+
+    def test_init_googleapis_projectless_followup_preserves_rest_behavior(self):
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            api_transport="grpc",
+        )
+        initializer.global_config.init(staging_bucket=_TEST_STAGING_BUCKET)
+        assert initializer.global_config._api_transport == "rest"
+
+    def test_set_async_rest_credentials_rejects_gdu_default_and_explicit_grpc(self):
+        sync_creds = credentials.AnonymousCredentials()
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with pytest.raises(ValueError, match="when using REST transport"):
+                initializer._set_async_rest_credentials(sync_creds)
+
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}, clear=True
+        ):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location="u-test-region1",
+                api_transport="grpc",
+            )
+            with pytest.raises(ValueError, match="when using REST transport"):
+                initializer._set_async_rest_credentials(sync_creds)
+
+    def test_set_async_rest_credentials_env_only_custom_universe(self):
+        sync_creds = credentials.AnonymousCredentials()
+
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}, clear=True
+        ):
+            assert initializer.global_config._api_transport is None
+            with pytest.raises(
+                ValueError,
+                match="Async REST transport requires async credentials",
+            ):
+                initializer._set_async_rest_credentials(sync_creds)
+
+            if initializer._HAS_ASYNC_CRED_DEPS and async_credentials is not None:
+                async_creds = async_credentials.AnonymousCredentials()
+                initializer._set_async_rest_credentials(async_creds)
+                assert initializer.global_config._async_rest_credentials is async_creds
+
+    def test_create_client_lazy_adc_parity_mismatch_rolls_back_and_recovers(self):
+        gdu_creds = credentials.AnonymousCredentials()
+        gdu_creds._universe_domain = constants.DEFAULT_UNIVERSE_DOMAIN
+        tpc_creds = credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = "example.com"
+
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location="u-test-region1",
+            universe_domain="example.com",
+        )
+        with mock.patch.object(
+            google.auth, "default", return_value=(gdu_creds, "gdu-project")
+        ) as mock_default:
+            with pytest.raises(ValueError, match="does not match credentials"):
+                initializer.global_config.create_client(
+                    client_class=utils.ModelClientWithOverride
+                )
+            mock_default.assert_called_once()
+        assert initializer.global_config._credentials is None
+        assert initializer.global_config._project == _TEST_PROJECT
+
+        with mock.patch.object(
+            google.auth, "default", return_value=(tpc_creds, _TEST_PROJECT)
+        ) as mock_default:
+            client = initializer.global_config.create_client(
+                client_class=utils.ModelClientWithOverride
+            )
+            mock_default.assert_called_once()
+            assert client._api_transport == "rest"
+
+    def test_create_client_lazy_adc_parity_mismatch_without_init_rolls_back_project(
+        self,
+    ):
+        gdu_creds = credentials.AnonymousCredentials()
+        gdu_creds._universe_domain = constants.DEFAULT_UNIVERSE_DOMAIN
+
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}, clear=True
+        ), mock.patch.object(
+            google.auth, "default", return_value=(gdu_creds, "gdu-project")
+        ) as mock_default:
+            with pytest.raises(ValueError, match="does not match credentials"):
+                initializer.global_config.create_client(
+                    client_class=utils.ModelClientWithOverride,
+                    location_override="u-test-region1",
+                )
+            mock_default.assert_called_once()
+        assert initializer.global_config._credentials is None
+        assert initializer.global_config._project is None
+
+    def test_create_client_parity_mismatch_preserves_precached_credentials(self):
+        gdu_creds = credentials.AnonymousCredentials()
+        gdu_creds._universe_domain = constants.DEFAULT_UNIVERSE_DOMAIN
+
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=gdu_creds,
+        )
+        with pytest.raises(ValueError, match="does not match credentials"):
+            initializer.global_config.create_client(
+                client_class=utils.ModelClientWithOverride,
+                location_override="u-test-region1",
+                universe_domain="example.com",
+            )
+        assert initializer.global_config._credentials is gdu_creds
+
+    def test_create_client_lazy_tpc_adc_parity_mismatch_on_googleapis(self):
+        tpc_creds = credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = "example.com"
+
+        initializer.global_config.init(
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            universe_domain=constants.DEFAULT_UNIVERSE_DOMAIN,
+        )
+        with mock.patch.object(
+            google.auth, "default", return_value=(tpc_creds, _TEST_PROJECT)
+        ) as mock_default:
+            with pytest.raises(ValueError, match="does not match credentials"):
+                initializer.global_config.create_client(
+                    client_class=utils.ModelClientWithOverride
+                )
+            mock_default.assert_called_once()
+        assert initializer.global_config._credentials is None
+
+    @pytest.mark.parametrize(
+        "invalid_universe",
+        [
+            "foo@attacker.com",
+            "https://example.com",
+            "example.com/path",
+            "example.com?a=b",
+            "example.com#frag",
+            "example.com extra",
+            "example.com:443",
+            ".example.com",
+            "example..com",
+        ],
+    )
+    def test_invalid_universe_domain_syntax_raises(self, invalid_universe):
+        with pytest.raises(ValueError, match="Invalid universe_domain"):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location=_TEST_LOCATION,
+                universe_domain=invalid_universe,
+            )
+        assert initializer.global_config.universe_domain is None
+
+        with pytest.raises(ValueError, match="Invalid universe_domain"):
+            initializer.global_config.get_effective_universe_domain(
+                universe_domain=invalid_universe
+            )
+
+        with mock.patch.dict(
+            os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": invalid_universe}, clear=True
+        ):
+            with pytest.raises(ValueError, match="Invalid universe_domain"):
+                initializer.global_config.get_effective_universe_domain()
+
+        bad_creds = credentials.AnonymousCredentials()
+        bad_creds._universe_domain = invalid_universe
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with pytest.raises(ValueError, match="Invalid universe_domain"):
+                initializer.global_config.get_effective_universe_domain(
+                    credentials=bad_creds
+                )
+
+    def test_create_client_invalid_lazy_adc_universe_rolls_back(self):
+        bad_creds = credentials.AnonymousCredentials()
+        bad_creds._universe_domain = "foo@attacker.com"
+
+        with mock.patch.dict(os.environ, {}, clear=True), mock.patch.object(
+            google.auth, "default", return_value=(bad_creds, "bad-project")
+        ) as mock_default:
+            with pytest.raises(ValueError, match="Invalid universe_domain"):
+                initializer.global_config.create_client(
+                    client_class=utils.ModelClientWithOverride,
+                    location_override=_TEST_LOCATION,
+                )
+            mock_default.assert_called_once()
+        assert initializer.global_config._credentials is None
+        assert initializer.global_config._project is None
+
+    def test_mixed_case_googleapis_universe_treated_as_default(self):
+        gdu_creds = credentials.AnonymousCredentials()
+        gdu_creds._universe_domain = constants.DEFAULT_UNIVERSE_DOMAIN
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            with pytest.raises(ValueError, match="Unsupported region"):
+                initializer.global_config.init(
+                    project=_TEST_PROJECT,
+                    location="u-test-region1",
+                    universe_domain="Googleapis.com",
+                )
+
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location=_TEST_LOCATION,
+                universe_domain="Googleapis.com",
+                credentials=gdu_creds,
+            )
+            assert initializer.global_config._api_transport is None
+            assert not initializer.global_config.is_custom_universe_or_endpoint()
+            assert initializer.global_config.get_storage_client_options() is None
+            opts = initializer.global_config.get_client_options()
+            assert opts.api_endpoint == f"{_TEST_LOCATION}-aiplatform.googleapis.com"
+            assert opts.universe_domain == constants.DEFAULT_UNIVERSE_DOMAIN
+
+    def test_universe_domain_parity_case_insensitive_custom_universe(self):
+        tpc_creds = credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = "example.com"
+
+        with mock.patch.dict(os.environ, {}, clear=True):
+            initializer.global_config.init(
+                project=_TEST_PROJECT,
+                location="u-test-region1",
+                universe_domain="Example.COM",
+                credentials=tpc_creds,
+            )
+            client = initializer.global_config.create_client(
+                client_class=utils.ModelClientWithOverride,
+                universe_domain="EXAMPLE.COM",
+            )
+            assert client._api_transport == "rest"
+            assert (
+                client._transport._host
+                == "https://u-test-region1-aiplatform.EXAMPLE.COM"
+            )
 
 
 class TestThreadPool:

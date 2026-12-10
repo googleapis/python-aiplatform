@@ -72,7 +72,8 @@ SUPPORTED_REGIONS = frozenset(
 # <region>-aiplatform.googleapis.com form.
 MREP_JURISDICTIONS = frozenset({"us", "eu"})
 
-API_BASE_PATH = "aiplatform.googleapis.com"
+DEFAULT_UNIVERSE_DOMAIN = "googleapis.com"
+API_BASE_PATH = f"aiplatform.{DEFAULT_UNIVERSE_DOMAIN}"
 PREDICTION_API_BASE_PATH = API_BASE_PATH
 
 # Batch Prediction

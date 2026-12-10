@@ -166,6 +166,88 @@ def test_mrep_endpoint_returns_base_without_domain_unchanged():
     assert aiplatform.utils.mrep_endpoint("localhost", "us") == "localhost"
 
 
+def test_validate_region_custom_universe_env_and_endpoint():
+    with mock.patch.dict(os.environ, {}, clear=True):
+        importlib.reload(aiplatform.initializer)
+        try:
+            with pytest.raises(ValueError, match="Unsupported region"):
+                aiplatform.utils.validate_region(
+                    region="u-test-region1",
+                    universe_domain="googleapis.com",
+                )
+
+            assert aiplatform.utils.validate_region(
+                region="u-test-region1",
+                universe_domain="example.com",
+            )
+            assert aiplatform.utils.validate_region(
+                region="u-test-region1",
+                api_endpoint="u-test-region1-aiplatform.example.com",
+            )
+
+            with mock.patch.dict(
+                os.environ, {"GOOGLE_CLOUD_UNIVERSE_DOMAIN": "example.com"}, clear=True
+            ):
+                assert aiplatform.utils.validate_region(region="u-test-region1")
+                full_name = aiplatform.utils.full_resource_name(
+                    resource_name="12345",
+                    resource_noun="endpoints",
+                    parse_resource_name_method=aiplatform.Endpoint._parse_resource_name,
+                    format_resource_name_method=aiplatform.Endpoint._format_resource_name,
+                    project="test-project",
+                    location="u-test-region1",
+                )
+                assert (
+                    full_name
+                    == "projects/test-project/locations/u-test-region1/endpoints/12345"
+                )
+        finally:
+            aiplatform.initializer.global_pool.shutdown(wait=True)
+            importlib.reload(aiplatform.initializer)
+
+
+def test_timestamped_copy_to_gcs_passes_client_options_off_googleapis(tmp_path):
+    local_file = tmp_path / "model.bin"
+    local_file.write_bytes(b"data")
+
+    with mock.patch.object(storage, "Client", autospec=True) as mock_client_cls:
+        mock_blob = mock_client_cls.return_value.bucket.return_value.blob.return_value
+        mock_blob.bucket.name = "test-bucket"
+        mock_blob.name = "prefix/aiplatform-model.bin"
+
+        importlib.reload(aiplatform.initializer)
+        try:
+            with mock.patch.dict(os.environ, {}, clear=True):
+                aiplatform.utils._timestamped_copy_to_gcs(
+                    local_file_path=str(local_file),
+                    gcs_dir="gs://test-bucket/prefix",
+                    project="test-project",
+                )
+                _, gdu_kwargs = mock_client_cls.call_args
+                assert "client_options" not in gdu_kwargs
+
+            mock_client_cls.reset_mock()
+            aiplatform.initializer.global_config.init(
+                project="test-project",
+                location="u-test-region1",
+                universe_domain="example.com",
+            )
+            aiplatform.utils._timestamped_copy_to_gcs(
+                local_file_path=str(local_file),
+                gcs_dir="gs://test-bucket/prefix",
+                project="test-project",
+            )
+            _, tpc_kwargs = mock_client_cls.call_args
+            assert tpc_kwargs["client_options"].universe_domain == "example.com"
+            assert (
+                tpc_kwargs["client_options"].api_endpoint
+                == "https://storage.example.com"
+            )
+        finally:
+            aiplatform.initializer.global_pool.shutdown(wait=True)
+            importlib.reload(aiplatform.initializer)
+
+
 @pytest.fixture
 def copy_tree_mock():
     with mock.patch("shutil.copytree") as copy_tree_mock:
