@@ -47,6 +47,9 @@ DOCS_DEPENDENCIES = (
     "google-cloud-aiplatform[evaluation]",
     "litellm==1.106.6",
     "recommonmark",
+    # setuptools >= 82 removed pkg_resources, which is still imported during
+    # sphinx-build (e.g. by google-cloud-bigquery).
+    "setuptools<82",
 )
 
 DOCFX_DEPENDENCIES = (
@@ -60,6 +63,9 @@ DOCFX_DEPENDENCIES = (
     "google-cloud-aiplatform[evaluation]",
     "litellm==1.106.6",
     "recommonmark",
+    # setuptools >= 82 removed pkg_resources, which is still imported during
+    # sphinx-build (e.g. by google-cloud-bigquery).
+    "setuptools<82",
 )
 
 UNIT_TEST_PYTHON_VERSIONS = ["3.10", "3.11", "3.12", "3.13", "3.14", "3.15"]
