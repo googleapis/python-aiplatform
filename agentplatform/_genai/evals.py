@@ -633,6 +633,9 @@ def _EvaluationRunInferenceConfig_from_vertex(
     if getv(from_object, ["agents"]) is not None:
         setv(to_object, ["agent_configs"], getv(from_object, ["agents"]))
 
+    if getv(from_object, ["harborRunConfig"]) is not None:
+        setv(to_object, ["harbor_run_config"], getv(from_object, ["harborRunConfig"]))
+
     return to_object
 
 
@@ -661,6 +664,9 @@ def _EvaluationRunInferenceConfig_to_vertex(
 
     if getv(from_object, ["agent_configs"]) is not None:
         setv(to_object, ["agents"], getv(from_object, ["agent_configs"]))
+
+    if getv(from_object, ["harbor_run_config"]) is not None:
+        setv(to_object, ["harborRunConfig"], getv(from_object, ["harbor_run_config"]))
 
     return to_object
 
@@ -789,6 +795,9 @@ def _EvaluationRun_from_vertex(
 
     if getv(from_object, ["encryptionSpec"]) is not None:
         setv(to_object, ["encryption_spec"], getv(from_object, ["encryptionSpec"]))
+
+    if getv(from_object, ["serviceAccount"]) is not None:
+        setv(to_object, ["service_account"], getv(from_object, ["serviceAccount"]))
 
     return to_object
 

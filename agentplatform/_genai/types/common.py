@@ -2743,6 +2743,122 @@ class AgentRunConfigDict(TypedDict, total=False):
 AgentRunConfigOrDict = Union[AgentRunConfig, AgentRunConfigDict]
 
 
+class HarborCodingAgent(_common.BaseModel):
+    """A coding agent to run on the tasks of a Harbor dataset."""
+
+    agent: Optional[str] = Field(
+        default=None,
+        description="""The coding agent to run, for example "antigravity-cli".""",
+    )
+    agent_model: Optional[str] = Field(
+        default=None,
+        description="""The model that the coding agent calls. Format: `projects/{project}/locations/{location}/publishers/{publisher}/models/{model}`. The publisher is `google` or `anthropic`. To use a Claude model, enable it in Model Garden for the project of the evaluation run. If the model is not supported, the evaluation run is not created, and the error lists the supported models.""",
+    )
+    agent_model_config: Optional[genai_types.GenerationConfig] = Field(
+        default=None,
+        description="""Generation settings of the model that the coding agent calls. Only `thinking_config.thinking_level` is supported. If the config sets other fields, the evaluation run is not created, and the error lists those fields. For a model that does not accept a thinking level, set an empty config.""",
+    )
+
+
+class HarborCodingAgentDict(TypedDict, total=False):
+    """A coding agent to run on the tasks of a Harbor dataset."""
+
+    agent: Optional[str]
+    """The coding agent to run, for example "antigravity-cli"."""
+
+    agent_model: Optional[str]
+    """The model that the coding agent calls. Format: `projects/{project}/locations/{location}/publishers/{publisher}/models/{model}`. The publisher is `google` or `anthropic`. To use a Claude model, enable it in Model Garden for the project of the evaluation run. If the model is not supported, the evaluation run is not created, and the error lists the supported models."""
+
+    agent_model_config: Optional[genai_types.GenerationConfig]
+    """Generation settings of the model that the coding agent calls. Only `thinking_config.thinking_level` is supported. If the config sets other fields, the evaluation run is not created, and the error lists those fields. For a model that does not accept a thinking level, set an empty config."""
+
+
+HarborCodingAgentOrDict = Union[HarborCodingAgent, HarborCodingAgentDict]
+
+
+class NetworkSpec(_common.BaseModel):
+    """Network settings of a VM."""
+
+    enable_internet_access: Optional[bool] = Field(
+        default=None,
+        description="""Whether to enable public internet access. Default false.""",
+    )
+    network: Optional[str] = Field(
+        default=None,
+        description="""The full name of the Compute Engine network. Format: `projects/{project}/global/networks/{network}`.""",
+    )
+    subnetwork: Optional[str] = Field(
+        default=None,
+        description="""The full name of the subnetwork. Format: `projects/{project}/regions/{region}/subnetworks/{subnetwork}`.""",
+    )
+
+
+class NetworkSpecDict(TypedDict, total=False):
+    """Network settings of a VM."""
+
+    enable_internet_access: Optional[bool]
+    """Whether to enable public internet access. Default false."""
+
+    network: Optional[str]
+    """The full name of the Compute Engine network. Format: `projects/{project}/global/networks/{network}`."""
+
+    subnetwork: Optional[str]
+    """The full name of the subnetwork. Format: `projects/{project}/regions/{region}/subnetworks/{subnetwork}`."""
+
+
+NetworkSpecOrDict = Union[NetworkSpec, NetworkSpecDict]
+
+
+class HarborBatchJobConfig(_common.BaseModel):
+    """Settings of the VM that runs the Harbor tasks."""
+
+    network_spec: Optional[NetworkSpec] = Field(
+        default=None,
+        description="""Network settings of the VM. If not set, the VM uses the default network of the project and has an external IP address, so that it can reach Google APIs and the internet. To turn off internet access, set `network` and `subnetwork`, and do not set `enable_internet_access`. The subnetwork must have Private Google Access, so that the VM can reach Cloud Storage, Artifact Registry, and the Gemini platform.""",
+    )
+
+
+class HarborBatchJobConfigDict(TypedDict, total=False):
+    """Settings of the VM that runs the Harbor tasks."""
+
+    network_spec: Optional[NetworkSpecDict]
+    """Network settings of the VM. If not set, the VM uses the default network of the project and has an external IP address, so that it can reach Google APIs and the internet. To turn off internet access, set `network` and `subnetwork`, and do not set `enable_internet_access`. The subnetwork must have Private Google Access, so that the VM can reach Cloud Storage, Artifact Registry, and the Gemini platform."""
+
+
+HarborBatchJobConfigOrDict = Union[HarborBatchJobConfig, HarborBatchJobConfigDict]
+
+
+class HarborRunConfig(_common.BaseModel):
+    """Config to run an agent on Harbor tasks in a sandboxed batch environment."""
+
+    coding_agent: Optional[HarborCodingAgent] = Field(
+        default=None, description="""The coding agent to run."""
+    )
+    batch_job_config: Optional[HarborBatchJobConfig] = Field(
+        default=None, description="""Settings of the VM that runs the Harbor tasks."""
+    )
+    harbor_output_config: Optional[genai_types.OutputConfig] = Field(
+        default=None,
+        description="""The Cloud Storage folder that the Harbor run writes its results to: the agent trajectories in ATIF format, the rewards, the verifier output, and the run state. Required.""",
+    )
+
+
+class HarborRunConfigDict(TypedDict, total=False):
+    """Config to run an agent on Harbor tasks in a sandboxed batch environment."""
+
+    coding_agent: Optional[HarborCodingAgentDict]
+    """The coding agent to run."""
+
+    batch_job_config: Optional[HarborBatchJobConfigDict]
+    """Settings of the VM that runs the Harbor tasks."""
+
+    harbor_output_config: Optional[genai_types.OutputConfig]
+    """The Cloud Storage folder that the Harbor run writes its results to: the agent trajectories in ATIF format, the rewards, the verifier output, and the run state. Required."""
+
+
+HarborRunConfigOrDict = Union[HarborRunConfig, HarborRunConfigDict]
+
+
 class EvaluationRunInferenceConfig(_common.BaseModel):
     """Configuration that describes an agent."""
 
@@ -2764,6 +2880,10 @@ class EvaluationRunInferenceConfig(_common.BaseModel):
         default=None,
         description="""A map of agent IDs to their respective agent config.""",
     )
+    harbor_run_config: Optional[HarborRunConfig] = Field(
+        default=None,
+        description="""Config to run an agent on the Harbor tasks of the evaluation set. If set, the evaluation run must set `service_account`, and this config must set `harbor_output_config`.""",
+    )
 
 
 class EvaluationRunInferenceConfigDict(TypedDict, total=False):
@@ -2783,6 +2903,9 @@ class EvaluationRunInferenceConfigDict(TypedDict, total=False):
 
     agent_configs: Optional[dict[str, evals_types.AgentConfig]]
     """A map of agent IDs to their respective agent config."""
+
+    harbor_run_config: Optional[HarborRunConfigDict]
+    """Config to run an agent on the Harbor tasks of the evaluation set. If set, the evaluation run must set `service_account`, and this config must set `harbor_output_config`."""
 
 
 EvaluationRunInferenceConfigOrDict = Union[
@@ -3967,6 +4090,10 @@ class EvaluationRun(_common.BaseModel):
         description="""Customer-managed encryption key spec for this EvaluationRun.
       If set, this EvaluationRun will be secured by this key.""",
     )
+    service_account: Optional[str] = Field(
+        default=None,
+        description="""The service account that the evaluation run uses to access Google Cloud resources. Required if an inference config sets `harbor_run_config`; the Harbor tasks run as this service account.""",
+    )
 
     # TODO(b/448806531): Remove all the overridden _from_response methods once the
     # ticket is resolved and published.
@@ -3990,6 +4117,17 @@ class EvaluationRun(_common.BaseModel):
             snaked_response["evaluation_run_results"]["summary_metrics"] = (
                 evaluation_run_results["summaryMetrics"]
             )
+
+        # `_common._remove_extra_fields` does not go into the values of a dict
+        # field, and the converter copies `harbor_run_config` as is. Remove the
+        # fields that the SDK does not have, or validation fails.
+        inference_configs = snaked_response.get("inference_configs")
+        if isinstance(inference_configs, dict):
+            for inference_config in inference_configs.values():
+                if isinstance(inference_config, dict):
+                    _common._remove_extra_fields(
+                        EvaluationRunInferenceConfig, inference_config
+                    )
         result = super()._from_response(response=snaked_response, kwargs=kwargs)
         return result
 
@@ -4073,6 +4211,9 @@ class EvaluationRunDict(TypedDict, total=False):
     encryption_spec: Optional[genai_types.EncryptionSpec]
     """Customer-managed encryption key spec for this EvaluationRun.
       If set, this EvaluationRun will be secured by this key."""
+
+    service_account: Optional[str]
+    """The service account that the evaluation run uses to access Google Cloud resources. Required if an inference config sets `harbor_run_config`; the Harbor tasks run as this service account."""
 
 
 EvaluationRunOrDict = Union[EvaluationRun, EvaluationRunDict]

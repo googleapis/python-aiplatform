@@ -77,6 +77,12 @@ _DONE_IMPORT_OPERATION = {
         "evaluationSet": _IMPORTED_EVALUATION_SET_NAME,
     },
 }
+_HARBOR_SERVICE_ACCOUNT = "eval-runner@my-project.iam.gserviceaccount.com"
+_HARBOR_AGENT_MODEL = (
+    "projects/my-project/locations/global/publishers/google/models/gemini-model"
+)
+_HARBOR_NETWORK = "projects/my-project/global/networks/my-network"
+_HARBOR_SUBNETWORK = "projects/my-project/regions/us-central1/subnetworks/my-subnetwork"
 
 
 _evals_common = _genai.evals._evals_common
@@ -15193,3 +15199,142 @@ class TestGetEvaluationItem:
             task="task-1",
             gcs_uri="gs://bucket/dataset/task-1",
         )
+
+
+class TestGetEvaluationRun:
+
+    def setup_method(self, method):
+        self.mock_api_client = mock.MagicMock()
+        self.mock_api_client.vertexai = True
+        self.mock_response = mock.MagicMock()
+        self.mock_api_client.request.return_value = self.mock_response
+
+    def test_get_evaluation_run_parses_harbor_fields(self):
+        self.mock_response.body = json.dumps(
+            {
+                "name": "projects/123/locations/us-central1/evaluationRuns/456",
+                "serviceAccount": _HARBOR_SERVICE_ACCOUNT,
+                "inferenceConfigs": {
+                    "coding-agent": {
+                        "harborRunConfig": {
+                            "codingAgent": {
+                                "agent": "antigravity-cli",
+                                "agentModel": _HARBOR_AGENT_MODEL,
+                                "agentModelConfig": {
+                                    "thinkingConfig": {"thinkingLevel": "HIGH"}
+                                },
+                            },
+                            "batchJobConfig": {
+                                "networkSpec": {
+                                    "network": _HARBOR_NETWORK,
+                                    "subnetwork": _HARBOR_SUBNETWORK,
+                                }
+                            },
+                            "harborOutputConfig": {
+                                "gcsDestination": {
+                                    "outputUriPrefix": "gs://bucket/harbor-output"
+                                }
+                            },
+                        },
+                    }
+                },
+            }
+        )
+        evals_module = evals.Evals(api_client_=self.mock_api_client)
+
+        evaluation_run = evals_module.get_evaluation_run(
+            name="projects/123/locations/us-central1/evaluationRuns/456"
+        )
+
+        assert evaluation_run.service_account == _HARBOR_SERVICE_ACCOUNT
+        assert evaluation_run.inference_configs == {
+            "coding-agent": agentplatform_genai_types.EvaluationRunInferenceConfig(
+                harbor_run_config=agentplatform_genai_types.HarborRunConfig(
+                    coding_agent=agentplatform_genai_types.HarborCodingAgent(
+                        agent="antigravity-cli",
+                        agent_model=_HARBOR_AGENT_MODEL,
+                        agent_model_config=genai_types.GenerationConfig(
+                            thinking_config=genai_types.ThinkingConfig(
+                                thinking_level=genai_types.ThinkingLevel.HIGH
+                            )
+                        ),
+                    ),
+                    batch_job_config=agentplatform_genai_types.HarborBatchJobConfig(
+                        network_spec=agentplatform_genai_types.NetworkSpec(
+                            network=_HARBOR_NETWORK, subnetwork=_HARBOR_SUBNETWORK
+                        )
+                    ),
+                    harbor_output_config=genai_types.OutputConfig(
+                        gcs_destination=genai_types.GcsDestination(
+                            output_uri_prefix="gs://bucket/harbor-output"
+                        )
+                    ),
+                ),
+            )
+        }
+
+    def test_get_evaluation_run_drops_raw_agent_trajectory_destination(self):
+        self.mock_response.body = json.dumps(
+            {
+                "name": "projects/123/locations/us-central1/evaluationRuns/456",
+                "inferenceConfigs": {
+                    "coding-agent": {
+                        "harborRunConfig": {
+                            "codingAgent": {"agent": "antigravity-cli"}
+                        },
+                        "rawAgentTrajectoryDestination": {
+                            "gcsDestination": {"outputUriPrefix": "gs://bucket/raw"}
+                        },
+                    }
+                },
+            }
+        )
+        evals_module = evals.Evals(api_client_=self.mock_api_client)
+
+        evaluation_run = evals_module.get_evaluation_run(
+            name="projects/123/locations/us-central1/evaluationRuns/456"
+        )
+
+        assert evaluation_run.inference_configs == {
+            "coding-agent": agentplatform_genai_types.EvaluationRunInferenceConfig(
+                harbor_run_config=agentplatform_genai_types.HarborRunConfig(
+                    coding_agent=agentplatform_genai_types.HarborCodingAgent(
+                        agent="antigravity-cli"
+                    )
+                )
+            )
+        }
+
+    def test_get_evaluation_run_drops_unknown_harbor_run_config_fields(self):
+        self.mock_response.body = json.dumps(
+            {
+                "name": "projects/123/locations/us-central1/evaluationRuns/456",
+                "inferenceConfigs": {
+                    "coding-agent": {
+                        "harborRunConfig": {
+                            "codingAgent": {
+                                "agent": "antigravity-cli",
+                                "unknownField": "value",
+                            },
+                            "unknownMessage": {"name": "value"},
+                            "unknownList": [{"name": "value"}],
+                        },
+                    }
+                },
+            }
+        )
+        evals_module = evals.Evals(api_client_=self.mock_api_client)
+
+        evaluation_run = evals_module.get_evaluation_run(
+            name="projects/123/locations/us-central1/evaluationRuns/456"
+        )
+
+        assert evaluation_run.inference_configs == {
+            "coding-agent": agentplatform_genai_types.EvaluationRunInferenceConfig(
+                harbor_run_config=agentplatform_genai_types.HarborRunConfig(
+                    coding_agent=agentplatform_genai_types.HarborCodingAgent(
+                        agent="antigravity-cli"
+                    )
+                )
+            )
+        }
