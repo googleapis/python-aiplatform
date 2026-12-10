@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import copy
 import importlib
 from unittest import mock
 
@@ -158,3 +159,53 @@ class TestGetJobSubmissionClientClusterInfo:
             _use_tls=True,
             headers=tc.ClusterConstants.TEST_HEADERS,
         )
+
+    @pytest.mark.parametrize(
+        "poisoned_address",
+        [
+            "example.com/?note=aiplatform-training.googleusercontent.com",
+            "example.com/aiplatform-training.googleusercontent.com",
+            "example.com#aiplatform-training.googleusercontent.com",
+            "aiplatform-training.googleusercontent.com@example.com",
+            "https://example.com/?x=.aiplatform-training.googleusercontent.com",
+            "https://48b400ad-dot-us-central1.aiplatform-training.googleusercontent.com",
+            "48b400ad-dot-us-central1.aiplatform-training.googleusercontent.com:443",
+            "48b400ad-dot-us-central1.aiplatform-training.googleusercontent.com/",
+        ],
+    )
+    def test_job_submission_client_cluster_info_rejects_poisoned_direct_address(
+        self,
+        poisoned_address,
+        ray_get_job_submission_client_cluster_info_mock,
+        get_bearer_token_mock,
+    ):
+        with pytest.raises(ValueError, match="Invalid dashboard address"):
+            vertex_ray.get_job_submission_client_cluster_info(poisoned_address)
+
+        get_bearer_token_mock.assert_not_called()
+        ray_get_job_submission_client_cluster_info_mock.assert_not_called()
+
+    @pytest.mark.usefixtures("google_auth_mock")
+    def test_job_submission_client_cluster_info_rejects_untrusted_backend_uri(
+        self,
+        ray_get_job_submission_client_cluster_info_mock,
+        get_bearer_token_mock,
+    ):
+        poisoned_response = copy.deepcopy(
+            tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL
+        )
+        poisoned_response.resource_runtime.access_uris["RAY_DASHBOARD_URI"] = (
+            "example.com/?note=aiplatform-training.googleusercontent.com"
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=poisoned_response,
+        ):
+            with pytest.raises(ValueError, match="Invalid dashboard address"):
+                vertex_ray.get_job_submission_client_cluster_info(
+                    tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+                )
+
+        get_bearer_token_mock.assert_not_called()
+        ray_get_job_submission_client_cluster_info_mock.assert_not_called()
