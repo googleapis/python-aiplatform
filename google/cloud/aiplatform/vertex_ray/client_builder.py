@@ -20,6 +20,7 @@ import ray
 
 from typing import Dict
 from typing import Optional
+from typing import Tuple
 from google.cloud import aiplatform
 from google.cloud.aiplatform import initializer
 from ray import client_builder
@@ -31,6 +32,65 @@ from .util import _gapic_utils
 VERTEX_SDK_VERSION = aiplatform.__version__
 
 
+def _validate_ray_head_uris(
+    persistent_resource_id: str,
+    ray_head_uris: Dict[str, str],
+) -> Tuple[str, Optional[str]]:
+    """Validate and extract dashboard and interactive shell URIs."""
+    dashboard_uri = ray_head_uris.get("RAY_DASHBOARD_URI")
+    if dashboard_uri is None:
+        raise ValueError(
+            "Ray Cluster ",
+            persistent_resource_id,
+            " failed to start Head node properly.",
+        )
+    if not _validation_utils.valid_dashboard_address(dashboard_uri):
+        raise ValueError(
+            "[Ray on Vertex AI]: Invalid dashboard URI: "
+            f"{dashboard_uri!r}. Expected a trusted Vertex AI "
+            "dashboard hostname."
+        )
+    shell_uri = ray_head_uris.get("RAY_HEAD_NODE_INTERACTIVE_SHELL_URI")
+    if (
+        shell_uri is not None
+        and not _validation_utils.valid_interactive_shell_uri(shell_uri)
+    ):
+        raise ValueError(
+            "[Ray on Vertex AI]: Invalid interactive shell URI: "
+            f"{shell_uri!r}. Expected a trusted Vertex AI hostname."
+        )
+    return dashboard_uri, shell_uri
+
+
+def _validate_private_address(private_address: str) -> None:
+    """Validate RAY_HEAD_NODE_INTERNAL_IP as a strict IPv4:port endpoint."""
+    if not _validation_utils.valid_private_client_endpoint(private_address):
+        raise ValueError(
+            "[Ray on Vertex AI]: Invalid Ray head node internal IP: "
+            f"{private_address!r}. Expected an IPv4:port address."
+        )
+
+
+def _validate_client_endpoint(
+    public_address: str,
+    private_address: Optional[str],
+) -> None:
+    """Validate RAY_CLIENT_ENDPOINT for public or PSC-I private ingress."""
+    if private_address is not None:
+        _validate_private_address(private_address)
+        is_valid = _validation_utils.valid_client_endpoint(
+            public_address
+        ) or _validation_utils.valid_private_client_endpoint(public_address)
+    else:
+        is_valid = _validation_utils.valid_client_endpoint(public_address)
+    if not is_valid:
+        raise ValueError(
+            "[Ray on Vertex AI]: Invalid Ray client endpoint: "
+            f"{public_address!r}. Expected a trusted Vertex AI "
+            "Ray client endpoint."
+        )
+
+
 class _VertexRayClientContext(client_builder.ClientContext):
     """Custom ClientContext."""
 
@@ -40,13 +100,9 @@ class _VertexRayClientContext(client_builder.ClientContext):
         ray_head_uris: Dict[str, str],
         ray_client_context: client_builder.ClientContext,
     ) -> None:
-        dashboard_uri = ray_head_uris.get("RAY_DASHBOARD_URI")
-        if dashboard_uri is None:
-            raise ValueError(
-                "Ray Cluster ",
-                persistent_resource_id,
-                " failed to start Head node properly.",
-            )
+        dashboard_uri, shell_uri = _validate_ray_head_uris(
+            persistent_resource_id, ray_head_uris
+        )
         if ray.__version__ in ("2.47.1", "2.42.0", "2.33.0"):
             super().__init__(
                 dashboard_url=dashboard_uri,
@@ -73,7 +129,7 @@ class _VertexRayClientContext(client_builder.ClientContext):
             )
         self.persistent_resource_id = persistent_resource_id
         self.vertex_sdk_version = str(VERTEX_SDK_VERSION)
-        self.shell_uri = ray_head_uris.get("RAY_HEAD_NODE_INTERACTIVE_SHELL_URI")
+        self.shell_uri = shell_uri
 
     def _context_table_template(self):
         shell_uri_row = None
@@ -118,6 +174,9 @@ class VertexRayClientBuilder(client_builder.ClientBuilder):
             self.response.resource_runtime_spec.service_account_spec.service_account
         )
 
+        if private_address is not None:
+            _validate_private_address(private_address)
+
         if public_address is None:
             address = private_address
             if service_account:
@@ -130,6 +189,7 @@ class VertexRayClientBuilder(client_builder.ClientBuilder):
                     " VPC network).",
                 )
         else:
+            _validate_client_endpoint(public_address, private_address)
             address = public_address
 
         if address is None:
@@ -180,6 +240,17 @@ class VertexRayClientBuilder(client_builder.ClientBuilder):
         private_address = self.response.resource_runtime.access_uris.get(
             "RAY_HEAD_NODE_INTERNAL_IP"
         )
+        if private_address is not None:
+            _validate_private_address(private_address)
+        if public_address is not None:
+            _validate_client_endpoint(public_address, private_address)
+        ray_head_uris = self.response.resource_runtime.access_uris
+
+        # Valid resource name (reference public doc for public release):
+        # "projects/<project_num>/locations/<region>/persistentResources/<pr_id>"
+        persistent_resource_id = self.resource_name.split("/")[5]
+        _validate_ray_head_uris(persistent_resource_id, ray_head_uris)
+
         if public_address and not private_address:
             self._credentials = grpc.ssl_channel_credentials()
             bearer_token = _validation_utils.get_bearer_token()
@@ -188,11 +259,6 @@ class VertexRayClientBuilder(client_builder.ClientBuilder):
                 ("x-goog-user-project", "{}".format(initializer.global_config.project)),
             ]
         ray_client_context = super().connect()
-        ray_head_uris = self.response.resource_runtime.access_uris
-
-        # Valid resource name (reference public doc for public release):
-        # "projects/<project_num>/locations/<region>/persistentResources/<pr_id>"
-        persistent_resource_id = self.resource_name.split("/")[5]
 
         return _VertexRayClientContext(
             persistent_resource_id=persistent_resource_id,
