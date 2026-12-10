@@ -6075,6 +6075,84 @@ class TestGeminiEvalDataConverter:
         )
 
 
+class TestEvalDatasetLoaderCellTypes:
+    """Dataset cells keep the text they were written as (b/7348)."""
+
+    def _loader(self, mock_api_client_fixture):
+        return _evals_utils.EvalDatasetLoader(api_client=mock_api_client_fixture)
+
+    def test_local_csv_keeps_numeric_cells_as_text(
+        self, tmp_path, mock_api_client_fixture
+    ):
+        # pandas would otherwise infer int64 for a column of digits, which the
+        # converter rejects as a response and drops as a reference.
+        path = tmp_path / "qa.csv"
+        path.write_text(
+            "prompt,response,reference\n"
+            "What is 2+2?,4,4\n"
+            "What is 3+3?,6,0042\n",
+            encoding="utf-8",
+        )
+        records = self._loader(mock_api_client_fixture)._load_file(str(path), "csv")
+        assert records[0]["response"] == "4"
+        assert records[0]["reference"] == "4"
+        # Leading zeros are part of the answer, not a number to normalize.
+        assert records[1]["reference"] == "0042"
+
+    def test_local_csv_blank_cell_is_still_missing(
+        self, tmp_path, mock_api_client_fixture
+    ):
+        path = tmp_path / "qa.csv"
+        path.write_text(
+            "prompt,response,reference\nHello,Hi,\n", encoding="utf-8"
+        )
+        records = self._loader(mock_api_client_fixture)._load_file(str(path), "csv")
+        assert pd.isna(records[0]["reference"])
+
+    def test_local_jsonl_keeps_quoted_numbers_as_text(
+        self, tmp_path, mock_api_client_fixture
+    ):
+        # read_json defaults to inferring dtypes, so a quoted "4" came back as
+        # the integer 4 and "0042" as 42.
+        path = tmp_path / "qa.jsonl"
+        path.write_text(
+            '{"prompt":"What is 2+2?","response":"The answer is 4",'
+            '"reference":"4"}\n'
+            '{"prompt":"What is 3+3?","response":"6 apples",'
+            '"reference":"0042"}\n',
+            encoding="utf-8",
+        )
+        records = self._loader(mock_api_client_fixture)._load_file(str(path), "jsonl")
+        assert records[0]["reference"] == "4"
+        assert records[1]["reference"] == "0042"
+
+    def test_gcs_csv_keeps_numeric_cells_as_text(self, mock_api_client_fixture):
+        loader = self._loader(mock_api_client_fixture)
+        with mock.patch.object(
+            loader.gcs_utils,
+            "read_file_contents",
+            return_value="prompt,response,reference\nWhat is 2+2?,4,4\n",
+        ):
+            df = loader.gcs_utils.read_gcs_file_to_dataframe(
+                "gs://bucket/qa.csv", "csv"
+            )
+        assert df.to_dict(orient="records")[0]["response"] == "4"
+
+    def test_gcs_jsonl_keeps_quoted_numbers_as_text(
+        self, mock_api_client_fixture
+    ):
+        loader = self._loader(mock_api_client_fixture)
+        with mock.patch.object(
+            loader.gcs_utils,
+            "read_file_contents",
+            return_value='{"prompt":"a","response":"b","reference":"4"}\n',
+        ):
+            df = loader.gcs_utils.read_gcs_file_to_dataframe(
+                "gs://bucket/qa.jsonl", "jsonl"
+            )
+        assert df.to_dict(orient="records")[0]["reference"] == "4"
+
+
 class TestFlattenEvalDataConverter:
     """Unit tests for the _FlattenEvalDataConverter class."""
 

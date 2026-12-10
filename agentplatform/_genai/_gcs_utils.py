@@ -223,9 +223,13 @@ class GcsUtils:
             ) from e
         file_contents = self.read_file_contents(gcs_filepath)
         if file_type == "csv":
-            return pd.read_csv(io.StringIO(file_contents), encoding="utf-8")
+            return pd.read_csv(
+                io.StringIO(file_contents), encoding="utf-8", dtype=str
+            )
         elif file_type == "jsonl":
-            return pd.read_json(io.StringIO(file_contents), lines=True)
+            return pd.read_json(
+                io.StringIO(file_contents), lines=True, dtype=False
+            )
         else:
             raise ValueError(
                 f"Unsupported file type: '{file_type}'. Please provide 'jsonl' or"
