@@ -126,6 +126,10 @@ _HARBOR_NETWORK_SPEC = types.NetworkSpec(
         "harbor-e2e-us-central1"
     ),
 )
+_HARBOR_DATASET_GCS_URI = (
+    "gs://agent-eval-fishfood/harbor-swebench-verified-mini/import/"
+    "swebench-verified-mini"
+)
 
 
 def test_create_eval_run_data_source_evaluation_set(client):
@@ -932,6 +936,52 @@ def test_create_eval_run_with_harbor_run_config(client):
         genai_types.OutputConfig(
             gcs_destination=genai_types.GcsDestination(output_uri_prefix=_HARBOR_DEST)
         )
+    )
+    assert evaluation_run.error is None
+
+
+def test_create_eval_run_with_harbor_dataset(client):
+    """Tests create_evaluation_run() with a Harbor dataset to import first."""
+    client._api_client._http_options.api_version = "v1beta1"
+    client._api_client._http_options.base_url = _AUTOPUSH_BASE_URL
+
+    evaluation_run = client.evals.create_evaluation_run(
+        display_name="test_harbor_dataset",
+        dataset=types.EvaluationRunDataSource(
+            harbor_dataset=types.HarborDataset(gcs_uri=_HARBOR_DATASET_GCS_URI)
+        ),
+        dest=_HARBOR_DEST,
+        inference_configs={
+            "antigravity-cli": types.EvaluationRunInferenceConfig(
+                harbor_run_config=types.HarborRunConfig(
+                    coding_agent=types.HarborCodingAgent(
+                        agent="antigravity-cli",
+                        agent_model="gemini-3.8-flash",
+                        agent_model_config=genai_types.GenerationConfig(
+                            thinking_config=genai_types.ThinkingConfig(
+                                thinking_level=genai_types.ThinkingLevel.HIGH
+                            )
+                        ),
+                    ),
+                    batch_job_config=types.HarborBatchJobConfig(
+                        network_spec=_HARBOR_NETWORK_SPEC
+                    ),
+                )
+            )
+        },
+        service_account=_HARBOR_SERVICE_ACCOUNT,
+    )
+
+    assert isinstance(evaluation_run, types.EvaluationRun)
+    assert evaluation_run.data_source.evaluation_set.startswith(
+        "projects/977012026409/locations/us-central1/evaluationSets/"
+    )
+    assert evaluation_run.data_source.evaluation_set != _HARBOR_EVAL_SET_NAME
+    harbor_run_config = evaluation_run.inference_configs[
+        "antigravity-cli"
+    ].harbor_run_config
+    assert harbor_run_config.harbor_output_config == genai_types.OutputConfig(
+        gcs_destination=genai_types.GcsDestination(output_uri_prefix=_HARBOR_DEST)
     )
     assert evaluation_run.error is None
 

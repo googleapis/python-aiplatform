@@ -536,6 +536,73 @@ def _resolve_dataset(
     return dataset
 
 
+def _evaluation_set_for_harbor_dataset(
+    data_source: types.EvaluationRunDataSource,
+    encryption_spec: Optional[genai_types.EncryptionSpecOrDict] = None,
+) -> types.EvaluationSet:
+    """Returns the EvaluationSet to import the Harbor dataset of a data source into.
+
+    The service requires a display name, so the set gets the name of the
+    dataset folder. The set uses the `encryption_spec` of the run, so that a
+    CMEK run does not create a set with Google-managed keys.
+
+    Raises:
+      ValueError: If the data source also sets another source, or the Harbor
+        dataset has no `gcs_uri`.
+    """
+    if data_source.evaluation_set or data_source.bigquery_request_set:
+        raise ValueError(
+            "Set only one of `evaluation_set`, `bigquery_request_set`, and"
+            " `harbor_dataset` in the EvaluationRunDataSource."
+        )
+    harbor_dataset = data_source.harbor_dataset
+    if harbor_dataset is None or not harbor_dataset.gcs_uri:
+        raise ValueError("`harbor_dataset.gcs_uri` must be set.")
+    return types.EvaluationSet(
+        display_name=harbor_dataset.gcs_uri.rstrip("/").rsplit("/", 1)[-1],
+        encryption_spec=encryption_spec,
+    )
+
+
+def _data_source_from_harbor_import(
+    operation: types.ImportEvaluationSetOperation,
+    harbor_dataset: types.HarborDataset,
+) -> types.EvaluationRunDataSource:
+    """Returns a data source for the EvaluationSet of a completed Harbor import.
+
+    Logs the EvaluationSet name, and a warning if some items failed to import.
+
+    Raises:
+      RuntimeError: If the operation failed, or completed without an
+        EvaluationSet.
+    """
+    if operation.error:
+        raise RuntimeError(
+            f"Import operation {operation.name} failed: {operation.error}"
+        )
+    response = operation.response
+    if response is None or not response.evaluation_set:
+        raise RuntimeError(
+            "The import operation completed but returned no evaluation set:"
+            f" {operation!r}"
+        )
+    metadata = operation.metadata or {}
+    failed_item_count = int(metadata.get("failedItemCount", 0))
+    if failed_item_count:
+        logger.warning(
+            "Failed to import %d item(s) into %s. Partial failures: %s",
+            failed_item_count,
+            response.evaluation_set,
+            metadata.get("partialFailures"),
+        )
+    logger.info(
+        "Imported Harbor dataset %s into evaluation set %s.",
+        harbor_dataset.gcs_uri,
+        response.evaluation_set,
+    )
+    return types.EvaluationRunDataSource(evaluation_set=response.evaluation_set)
+
+
 def _get_default_prompt_template(
     api_client: BaseApiClient,
     inference_config: types.EvaluationRunInferenceConfigOrDict,
@@ -663,6 +730,25 @@ def _resolve_inference_configs(
                         )
         return resolved_configs
     return inference_configs
+
+
+def _validate_harbor_inference_configs(
+    api_client: BaseApiClient,
+    inference_configs: Optional[dict[str, types.EvaluationRunInferenceConfigOrDict]],
+) -> None:
+    """Raises the client-side errors of the Harbor inference configs.
+
+    Raises:
+      ValueError: If a Harbor inference config is not valid.
+    """
+    for inference_config in (inference_configs or {}).values():
+        harbor_run_config = (
+            inference_config.get("harbor_run_config")
+            if isinstance(inference_config, dict)
+            else inference_config.harbor_run_config
+        )
+        if harbor_run_config is not None:
+            _resolve_harbor_inference_config(api_client, inference_config, dest=None)
 
 
 def _resolve_harbor_inference_config(

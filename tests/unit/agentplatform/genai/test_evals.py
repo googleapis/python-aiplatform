@@ -89,6 +89,15 @@ _HARBOR_EXPERIMENT = "projects/123/locations/us-central1/evaluationExperiments/e
 _HARBOR_RUN_RESPONSE_BODY = json.dumps(
     {"name": "projects/123/locations/us-central1/evaluationRuns/456"}
 )
+_HARBOR_DATASET_GCS_URI = "gs://bucket/datasets/swe-tasks"
+_KMS_KEY_NAME = "projects/my-project/locations/us-central1/keyRings/r/cryptoKeys/k"
+# Responses to the import request, the operation poll, and the run creation,
+# in order.
+_HARBOR_IMPORT_AND_RUN_RESPONSES = (
+    {"name": _IMPORT_OPERATION_NAME},
+    _DONE_IMPORT_OPERATION,
+    json.loads(_HARBOR_RUN_RESPONSE_BODY),
+)
 
 
 _evals_common = _genai.evals._evals_common
@@ -120,6 +129,16 @@ def _coding_agent(request_body: dict[str, Any]) -> dict[str, Any]:
     return request_body["inferenceConfigs"]["coding-agent"]["harborRunConfig"][
         "coding_agent"
     ]
+
+
+def _harbor_data_source(
+    gcs_uri: str = _HARBOR_DATASET_GCS_URI, **kwargs: Any
+) -> agentplatform_genai_types.EvaluationRunDataSource:
+    """Returns a data source that sets a Harbor dataset and the given fields."""
+    return agentplatform_genai_types.EvaluationRunDataSource(
+        harbor_dataset=agentplatform_genai_types.HarborDataset(gcs_uri=gcs_uri),
+        **kwargs,
+    )
 
 
 class TestDropEmptyColumns:
@@ -15626,3 +15645,352 @@ class TestAsyncCreateEvaluationRunHarbor:
                 }
             }
         }
+
+
+class TestCreateEvaluationRunFromHarborDataset:
+
+    def setup_method(self, method):
+        self.mock_api_client = mock.MagicMock()
+        self.mock_api_client.vertexai = True
+        self.mock_api_client.project = "my-project"
+        self.mock_api_client.request.side_effect = _http_responses(
+            *_HARBOR_IMPORT_AND_RUN_RESPONSES
+        )
+        self.evals_module = evals.Evals(api_client_=self.mock_api_client)
+
+    def _create_run(self, data_source, *, inference_config=None, **kwargs):
+        return self.evals_module.create_evaluation_run(
+            dataset=data_source,
+            dest="gs://bucket/output",
+            inference_configs={
+                "coding-agent": inference_config or _harbor_inference_config()
+            },
+            service_account=_HARBOR_SERVICE_ACCOUNT,
+            evaluation_experiment=_HARBOR_EXPERIMENT,
+            **kwargs,
+        )
+
+    def _request_paths(self):
+        return [call.args[:2] for call in self.mock_api_client.request.call_args_list]
+
+    def _request_body(self, path):
+        """Returns the body of the only request to `path`."""
+        [body] = [
+            call.args[2]
+            for call in self.mock_api_client.request.call_args_list
+            if call.args[1] == path
+        ]
+        return body
+
+    @pytest.mark.parametrize(
+        "gcs_uri",
+        ["gs://bucket/datasets/swe-tasks", "gs://bucket/datasets/swe-tasks/"],
+    )
+    def test_create_evaluation_run_imports_harbor_dataset_into_set_named_after_folder(
+        self, gcs_uri
+    ):
+        self._create_run(_harbor_data_source(gcs_uri=gcs_uri))
+
+        assert self._request_body("evaluationSets:import") == {
+            "evaluationSet": {"display_name": "swe-tasks"},
+            "harborDataset": {"gcs_uri": gcs_uri},
+        }
+
+    def test_create_evaluation_run_imports_harbor_dataset_with_encryption_spec(self):
+        self._create_run(
+            _harbor_data_source(),
+            encryption_spec=genai_types.EncryptionSpec(kms_key_name=_KMS_KEY_NAME),
+        )
+
+        assert self._request_body("evaluationSets:import")["evaluationSet"] == {
+            "display_name": "swe-tasks",
+            "encryption_spec": {"kms_key_name": _KMS_KEY_NAME},
+        }
+        assert self._request_body("evaluationRuns")["encryptionSpec"] == {
+            "kms_key_name": _KMS_KEY_NAME
+        }
+
+    def test_create_evaluation_run_waits_for_import_before_creating_run(self):
+        self._create_run(_harbor_data_source())
+
+        assert self._request_paths() == [
+            ("post", "evaluationSets:import"),
+            ("get", _IMPORT_OPERATION_NAME),
+            ("post", "evaluationRuns"),
+        ]
+
+    def test_create_evaluation_run_runs_on_imported_evaluation_set(self):
+        self._create_run(_harbor_data_source())
+
+        assert self._request_body("evaluationRuns")["dataSource"] == {
+            "evaluation_set": _IMPORTED_EVALUATION_SET_NAME
+        }
+
+    def test_create_evaluation_run_does_not_create_run_if_import_fails(self):
+        self.mock_api_client.request.side_effect = _http_responses(
+            {"name": _IMPORT_OPERATION_NAME},
+            {
+                "name": _IMPORT_OPERATION_NAME,
+                "done": True,
+                "error": {"code": 3, "message": "dataset.toml was not found"},
+            },
+        )
+
+        with pytest.raises(RuntimeError, match=r"dataset\.toml was not found"):
+            self._create_run(_harbor_data_source())
+
+        assert ("post", "evaluationRuns") not in self._request_paths()
+
+    @mock.patch("time.sleep", return_value=None)
+    def test_create_evaluation_run_polls_import_until_done(self, mock_sleep):
+        self.mock_api_client.request.side_effect = _http_responses(
+            {"name": _IMPORT_OPERATION_NAME},
+            {"name": _IMPORT_OPERATION_NAME},
+            *_HARBOR_IMPORT_AND_RUN_RESPONSES[1:],
+        )
+
+        self._create_run(_harbor_data_source())
+
+        mock_sleep.assert_called_once_with(5)
+        assert self._request_paths() == [
+            ("post", "evaluationSets:import"),
+            ("get", _IMPORT_OPERATION_NAME),
+            ("get", _IMPORT_OPERATION_NAME),
+            ("post", "evaluationRuns"),
+        ]
+
+    def test_create_evaluation_run_raises_if_import_has_no_evaluation_set(self):
+        self.mock_api_client.request.side_effect = _http_responses(
+            {"name": _IMPORT_OPERATION_NAME},
+            {"name": _IMPORT_OPERATION_NAME, "done": True},
+        )
+
+        with pytest.raises(RuntimeError, match="returned no evaluation set"):
+            self._create_run(_harbor_data_source())
+
+        assert ("post", "evaluationRuns") not in self._request_paths()
+
+    def test_create_evaluation_run_logs_items_that_failed_to_import(self, caplog):
+        self.mock_api_client.request.side_effect = _http_responses(
+            {"name": _IMPORT_OPERATION_NAME},
+            {
+                "name": _IMPORT_OPERATION_NAME,
+                "done": True,
+                "metadata": {
+                    "importedItemCount": "1",
+                    "failedItemCount": "1",
+                    "partialFailures": [
+                        {"code": 3, "message": "task-2 has no task.toml"}
+                    ],
+                },
+                "response": {"evaluationSet": _IMPORTED_EVALUATION_SET_NAME},
+            },
+            json.loads(_HARBOR_RUN_RESPONSE_BODY),
+        )
+
+        with caplog.at_level("WARNING", logger=_evals_common.logger.name):
+            self._create_run(_harbor_data_source())
+
+        assert "Failed to import 1 item(s)" in caplog.text
+        assert "task-2 has no task.toml" in caplog.text
+        assert self._request_body("evaluationRuns")["dataSource"] == {
+            "evaluation_set": _IMPORTED_EVALUATION_SET_NAME
+        }
+
+    @pytest.mark.parametrize(
+        "other_source",
+        [
+            {"evaluation_set": _HARBOR_EVALUATION_SET},
+            {
+                "bigquery_request_set": agentplatform_genai_types.BigQueryRequestSet(
+                    uri="bq://my-project.my_dataset.my_table"
+                )
+            },
+        ],
+    )
+    def test_create_evaluation_run_rejects_harbor_dataset_with_another_source(
+        self, other_source
+    ):
+        with pytest.raises(ValueError, match="Set only one of"):
+            self._create_run(_harbor_data_source(**other_source))
+
+        self.mock_api_client.request.assert_not_called()
+
+    def test_create_evaluation_run_harbor_dataset_without_gcs_uri_raises(self):
+        with pytest.raises(ValueError, match="`harbor_dataset.gcs_uri` must be set"):
+            self._create_run(_harbor_data_source(gcs_uri=""))
+
+        self.mock_api_client.request.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            agentplatform_genai_types.CreateEvaluationRunConfig(
+                http_options=genai_types.HttpOptions(api_version="v1beta1")
+            ),
+            {"http_options": {"api_version": "v1beta1"}},
+        ],
+    )
+    def test_create_evaluation_run_forwards_http_options_to_import(self, config):
+        self._create_run(_harbor_data_source(), config=config)
+
+        assert [
+            call.args[3] for call in self.mock_api_client.request.call_args_list
+        ] == [genai_types.HttpOptions(api_version="v1beta1")] * 3
+
+    def test_create_evaluation_run_without_http_options_sends_none_to_import(self):
+        self._create_run(_harbor_data_source())
+
+        assert [
+            call.args[3] for call in self.mock_api_client.request.call_args_list
+        ] == [None, None, None]
+
+    def test_create_evaluation_run_does_not_send_extra_body_to_import(self):
+        http_options = genai_types.HttpOptions(
+            api_version="v1beta1", extra_body={"labels": {"team": "evals"}}
+        )
+
+        self._create_run(
+            _harbor_data_source(),
+            config=agentplatform_genai_types.CreateEvaluationRunConfig(
+                http_options=http_options
+            ),
+        )
+
+        assert [
+            call.args[3] for call in self.mock_api_client.request.call_args_list
+        ] == [
+            genai_types.HttpOptions(api_version="v1beta1"),
+            genai_types.HttpOptions(api_version="v1beta1"),
+            http_options,
+        ]
+
+    def test_create_evaluation_run_invalid_harbor_config_raises_before_import(self):
+        self.mock_api_client.project = None
+
+        with pytest.raises(ValueError, match="the client has no project"):
+            self._create_run(
+                _harbor_data_source(),
+                inference_config=_harbor_inference_config(agent_model="gemini-model"),
+            )
+
+        self.mock_api_client.request.assert_not_called()
+
+
+class TestAsyncCreateEvaluationRunFromHarborDataset:
+
+    def setup_method(self, method):
+        self.mock_api_client = mock.MagicMock()
+        self.mock_api_client.vertexai = True
+        self.mock_api_client.project = "my-project"
+        self.mock_api_client.async_request = mock.AsyncMock(
+            side_effect=_http_responses(*_HARBOR_IMPORT_AND_RUN_RESPONSES)
+        )
+
+    @pytest.mark.asyncio
+    async def test_async_create_evaluation_run_runs_on_imported_evaluation_set(self):
+        async_evals_module = evals.AsyncEvals(api_client_=self.mock_api_client)
+
+        await async_evals_module.create_evaluation_run(
+            dataset=_harbor_data_source(),
+            dest="gs://bucket/output",
+            inference_configs={"coding-agent": _harbor_inference_config()},
+            service_account=_HARBOR_SERVICE_ACCOUNT,
+            evaluation_experiment=_HARBOR_EXPERIMENT,
+        )
+
+        calls = self.mock_api_client.async_request.call_args_list
+        assert [call.args[:2] for call in calls] == [
+            ("post", "evaluationSets:import"),
+            ("get", _IMPORT_OPERATION_NAME),
+            ("post", "evaluationRuns"),
+        ]
+        assert calls[-1].args[2]["dataSource"] == {
+            "evaluation_set": _IMPORTED_EVALUATION_SET_NAME
+        }
+
+    @pytest.mark.asyncio
+    async def test_async_create_evaluation_run_imports_with_encryption_spec(self):
+        async_evals_module = evals.AsyncEvals(api_client_=self.mock_api_client)
+
+        await async_evals_module.create_evaluation_run(
+            dataset=_harbor_data_source(),
+            dest="gs://bucket/output",
+            inference_configs={"coding-agent": _harbor_inference_config()},
+            service_account=_HARBOR_SERVICE_ACCOUNT,
+            evaluation_experiment=_HARBOR_EXPERIMENT,
+            encryption_spec=genai_types.EncryptionSpec(kms_key_name=_KMS_KEY_NAME),
+        )
+
+        import_call = self.mock_api_client.async_request.call_args_list[0]
+        assert import_call.args[2]["evaluationSet"]["encryption_spec"] == {
+            "kms_key_name": _KMS_KEY_NAME
+        }
+
+    @pytest.mark.asyncio
+    async def test_async_create_evaluation_run_forwards_http_options_to_import(self):
+        async_evals_module = evals.AsyncEvals(api_client_=self.mock_api_client)
+        http_options = genai_types.HttpOptions(api_version="v1beta1")
+
+        await async_evals_module.create_evaluation_run(
+            dataset=_harbor_data_source(),
+            dest="gs://bucket/output",
+            inference_configs={"coding-agent": _harbor_inference_config()},
+            service_account=_HARBOR_SERVICE_ACCOUNT,
+            evaluation_experiment=_HARBOR_EXPERIMENT,
+            config=agentplatform_genai_types.CreateEvaluationRunConfig(
+                http_options=http_options
+            ),
+        )
+
+        assert [
+            call.args[3] for call in self.mock_api_client.async_request.call_args_list
+        ] == [http_options] * 3
+
+    @pytest.mark.asyncio
+    async def test_async_create_evaluation_run_does_not_send_extra_body_to_import(
+        self,
+    ):
+        async_evals_module = evals.AsyncEvals(api_client_=self.mock_api_client)
+        http_options = genai_types.HttpOptions(
+            api_version="v1beta1", extra_body={"labels": {"team": "evals"}}
+        )
+
+        await async_evals_module.create_evaluation_run(
+            dataset=_harbor_data_source(),
+            dest="gs://bucket/output",
+            inference_configs={"coding-agent": _harbor_inference_config()},
+            service_account=_HARBOR_SERVICE_ACCOUNT,
+            evaluation_experiment=_HARBOR_EXPERIMENT,
+            config=agentplatform_genai_types.CreateEvaluationRunConfig(
+                http_options=http_options
+            ),
+        )
+
+        assert [
+            call.args[3] for call in self.mock_api_client.async_request.call_args_list
+        ] == [
+            genai_types.HttpOptions(api_version="v1beta1"),
+            genai_types.HttpOptions(api_version="v1beta1"),
+            http_options,
+        ]
+
+    @pytest.mark.asyncio
+    async def test_async_create_evaluation_run_invalid_harbor_config_raises_before_import(
+        self,
+    ):
+        self.mock_api_client.project = None
+        async_evals_module = evals.AsyncEvals(api_client_=self.mock_api_client)
+
+        with pytest.raises(ValueError, match="the client has no project"):
+            await async_evals_module.create_evaluation_run(
+                dataset=_harbor_data_source(),
+                dest="gs://bucket/output",
+                inference_configs={
+                    "coding-agent": _harbor_inference_config(agent_model="gemini-model")
+                },
+                service_account=_HARBOR_SERVICE_ACCOUNT,
+                evaluation_experiment=_HARBOR_EXPERIMENT,
+            )
+
+        self.mock_api_client.async_request.assert_not_called()

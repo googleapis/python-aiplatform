@@ -30,6 +30,7 @@ import pandas as pd
 
 from . import _evals_common
 from . import _evals_utils
+from . import _operations_utils
 from . import _transformers as t
 from . import types
 from .types import evals as evals_types
@@ -3258,6 +3259,10 @@ class Evals(_api_module.BaseModule):
         self._api_client._verify_response(return_value)
         return return_value
 
+    # Polling for the Harbor dataset import in `create_evaluation_run`.
+    _IMPORT_EVALUATION_SET_POLL_INTERVAL_SECONDS = 5
+    _IMPORT_EVALUATION_SET_TIMEOUT_SECONDS = 30 * 60
+
     def evaluate_instances(
         self,
         *,
@@ -3814,6 +3819,12 @@ class Evals(_api_module.BaseModule):
 
         Args:
            dataset: The dataset to evaluate. Either an EvaluationRunDataSource or an EvaluationDataset.
+               If the EvaluationRunDataSource sets `harbor_dataset`, this method
+               first imports the Harbor dataset into a new evaluation set and waits
+               until the import is done. The new set uses `encryption_spec`. If the
+               import fails, it raises an error and does not create the run. To run
+               on the imported tasks again, pass `data_source.evaluation_set` of the
+               returned run in `evaluation_set`.
            dest: The GCS URI prefix to write the evaluation results to. Inference
                configs that set `harbor_run_config` without
                `harbor_run_config.harbor_output_config` also write their Harbor
@@ -3975,6 +3986,46 @@ class Evals(_api_module.BaseModule):
         # Pass metrics directly; _validate_managed_agent_metrics handles both
         # EvaluationRunMetric (.metric field) and Metric (.name field).
         _evals_common._validate_managed_agent_metrics(agent, metrics or [])
+        if (
+            isinstance(dataset, types.EvaluationRunDataSource)
+            and dataset.harbor_dataset is not None
+        ):
+            # Raise config errors before the import creates an evaluation set.
+            _evals_common._validate_harbor_inference_configs(
+                self._api_client, inference_configs
+            )
+            # The service reads Harbor tasks only from an evaluation set.
+            # The API client adds `extra_body` to the body of each request.
+            # It holds fields of the CreateEvaluationRun request, so the
+            # import and its polls do not send it.
+            http_options = (
+                config.http_options.model_copy(update={"extra_body": None})
+                if config.http_options is not None
+                else None
+            )
+            import_operation = self.import_evaluation_set(
+                evaluation_set=_evals_common._evaluation_set_for_harbor_dataset(
+                    dataset, encryption_spec
+                ),
+                harbor_dataset=dataset.harbor_dataset,
+                config=types.ImportEvaluationSetConfig(http_options=http_options),
+            )
+            import_operation = _operations_utils.await_operation(
+                operation_name=import_operation.name,
+                get_operation_fn=lambda operation_name: (
+                    self.get_import_evaluation_set_operation(
+                        operation_name=operation_name,
+                        config=types.GetImportEvaluationSetOperationConfig(
+                            http_options=http_options
+                        ),
+                    )
+                ),
+                poll_interval=Evals._IMPORT_EVALUATION_SET_POLL_INTERVAL_SECONDS,
+                timeout_seconds=Evals._IMPORT_EVALUATION_SET_TIMEOUT_SECONDS,
+            )
+            dataset = _evals_common._data_source_from_harbor_import(
+                import_operation, dataset.harbor_dataset
+            )
         resolved_dataset = _evals_common._resolve_dataset(
             self._api_client, dataset, dest, parsed_agent_info
         )
@@ -6603,6 +6654,12 @@ class AsyncEvals(_api_module.BaseModule):
 
         Args:
           dataset: The dataset to evaluate. Either an EvaluationRunDataSource or an EvaluationDataset.
+              If the EvaluationRunDataSource sets `harbor_dataset`, this method
+              first imports the Harbor dataset into a new evaluation set and waits
+              until the import is done. The new set uses `encryption_spec`. If the
+              import fails, it raises an error and does not create the run. To run
+              on the imported tasks again, pass `data_source.evaluation_set` of the
+              returned run in `evaluation_set`.
           dest: The GCS URI prefix to write the evaluation results to. Inference
               configs that set `harbor_run_config` without
               `harbor_run_config.harbor_output_config` also write their Harbor
@@ -6764,6 +6821,46 @@ class AsyncEvals(_api_module.BaseModule):
         # Pass metrics directly; _validate_managed_agent_metrics handles both
         # EvaluationRunMetric (.metric field) and Metric (.name field).
         _evals_common._validate_managed_agent_metrics(agent, metrics or [])
+        if (
+            isinstance(dataset, types.EvaluationRunDataSource)
+            and dataset.harbor_dataset is not None
+        ):
+            # Raise config errors before the import creates an evaluation set.
+            _evals_common._validate_harbor_inference_configs(
+                self._api_client, inference_configs
+            )
+            # The service reads Harbor tasks only from an evaluation set.
+            # The API client adds `extra_body` to the body of each request.
+            # It holds fields of the CreateEvaluationRun request, so the
+            # import and its polls do not send it.
+            http_options = (
+                config.http_options.model_copy(update={"extra_body": None})
+                if config.http_options is not None
+                else None
+            )
+            import_operation = await self.import_evaluation_set(
+                evaluation_set=_evals_common._evaluation_set_for_harbor_dataset(
+                    dataset, encryption_spec
+                ),
+                harbor_dataset=dataset.harbor_dataset,
+                config=types.ImportEvaluationSetConfig(http_options=http_options),
+            )
+            import_operation = await _operations_utils.await_operation_async(
+                operation_name=import_operation.name,
+                get_operation_fn=lambda operation_name: (
+                    self.get_import_evaluation_set_operation(
+                        operation_name=operation_name,
+                        config=types.GetImportEvaluationSetOperationConfig(
+                            http_options=http_options
+                        ),
+                    )
+                ),
+                poll_interval=Evals._IMPORT_EVALUATION_SET_POLL_INTERVAL_SECONDS,
+                timeout_seconds=Evals._IMPORT_EVALUATION_SET_TIMEOUT_SECONDS,
+            )
+            dataset = _evals_common._data_source_from_harbor_import(
+                import_operation, dataset.harbor_dataset
+            )
         resolved_dataset = _evals_common._resolve_dataset(
             self._api_client, dataset, dest, parsed_agent_info
         )

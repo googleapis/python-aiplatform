@@ -2445,12 +2445,35 @@ class BigQueryRequestSetDict(TypedDict, total=False):
 BigQueryRequestSetOrDict = Union[BigQueryRequestSet, BigQueryRequestSetDict]
 
 
+class HarborDataset(_common.BaseModel):
+    """Metadata for a Harbor dataset."""
+
+    gcs_uri: Optional[str] = Field(
+        default=None,
+        description="""Optional. The GCS folder containing the Harbor dataset, e.g. "gs://BUCKET/PATH".""",
+    )
+
+
+class HarborDatasetDict(TypedDict, total=False):
+    """Metadata for a Harbor dataset."""
+
+    gcs_uri: Optional[str]
+    """Optional. The GCS folder containing the Harbor dataset, e.g. "gs://BUCKET/PATH"."""
+
+
+HarborDatasetOrDict = Union[HarborDataset, HarborDatasetDict]
+
+
 class EvaluationRunDataSource(_common.BaseModel):
     """Represents an evaluation run data source."""
 
     evaluation_set: Optional[str] = Field(default=None, description="""""")
     bigquery_request_set: Optional[BigQueryRequestSet] = Field(
         default=None, description=""""""
+    )
+    harbor_dataset: Optional[HarborDataset] = Field(
+        default=None,
+        description="""A Harbor dataset in Cloud Storage. `create_evaluation_run` imports the dataset into a new evaluation set, waits until the import is done, and runs on that evaluation set. The SDK does not send this field to the service. Do not set it with `evaluation_set` or `bigquery_request_set`.""",
     )
 
 
@@ -2462,6 +2485,9 @@ class EvaluationRunDataSourceDict(TypedDict, total=False):
 
     bigquery_request_set: Optional[BigQueryRequestSetDict]
     """"""
+
+    harbor_dataset: Optional[HarborDatasetDict]
+    """A Harbor dataset in Cloud Storage. `create_evaluation_run` imports the dataset into a new evaluation set, waits until the import is done, and runs on that evaluation set. The SDK does not send this field to the service. Do not set it with `evaluation_set` or `bigquery_request_set`."""
 
 
 EvaluationRunDataSourceOrDict = Union[
@@ -4285,25 +4311,6 @@ class _CreateEvaluationSetParametersDict(TypedDict, total=False):
 _CreateEvaluationSetParametersOrDict = Union[
     _CreateEvaluationSetParameters, _CreateEvaluationSetParametersDict
 ]
-
-
-class HarborDataset(_common.BaseModel):
-    """Metadata for a Harbor dataset."""
-
-    gcs_uri: Optional[str] = Field(
-        default=None,
-        description="""Optional. The GCS folder containing the Harbor dataset, e.g. "gs://BUCKET/PATH".""",
-    )
-
-
-class HarborDatasetDict(TypedDict, total=False):
-    """Metadata for a Harbor dataset."""
-
-    gcs_uri: Optional[str]
-    """Optional. The GCS folder containing the Harbor dataset, e.g. "gs://BUCKET/PATH"."""
-
-
-HarborDatasetOrDict = Union[HarborDataset, HarborDatasetDict]
 
 
 class EvaluationSet(_common.BaseModel):
