@@ -1305,10 +1305,42 @@ class AdkApp:
             memory_service=self._tmpl_attrs.get("in_memory_memory_service"),
         )
 
+    def _process_message_to_content(self, message: Any, types: Any) -> Any:
+        """Normalizes a message into a `google.genai.types.Content` object.
+
+        Args:
+            message: A text string, a dictionary representing a Content, a
+                Content, or a list of Parts.
+            types: The `google.genai.types` module.
+
+        Returns:
+            The corresponding Content object.
+
+        Raises:
+            TypeError: If message is none of the forms above.
+        """
+        if isinstance(message, str):
+            return types.Content(role="user", parts=[types.Part(text=message)])
+        if isinstance(message, types.Content):
+            return message
+        if isinstance(message, Dict):
+            return types.Content.model_validate(message)
+        if isinstance(message, list):
+            if not all(isinstance(part, types.Part) for part in message):
+                raise TypeError(
+                    "When message is a list, every item must be a types.Part."
+                )
+            return types.Content(role="user", parts=message)
+        raise TypeError(
+            "message must be a string, a dictionary representing a Content"
+            " object, a types.Content, or a list of types.Part objects, not"
+            f" {type(message).__name__}."
+        )
+
     async def async_stream_query(
         self,
         *,
-        message: Union[str, Dict[str, Any]],
+        message: Union[str, Dict[str, Any], "types.Content", List["types.Part"]],
         user_id: str,
         session_id: Optional[str] = None,
         session_events: Optional[List[Dict[str, Any]]] = None,
@@ -1318,12 +1350,13 @@ class AdkApp:
         """Streams responses asynchronously from the ADK application.
 
         Args:
-            message (Union[str, Dict[str, Any]]):
+            message (Union[str, Dict[str, Any], types.Content, List[types.Part]]):
                 Required. The message to stream responses for. Either a text
-                string or a dictionary representing a
-                `google.genai.types.Content` object (for example,
-                `content.model_dump(exclude_none=True, mode="json")` for
-                multimodal inputs).
+                string, a `google.genai.types.Content` object, a dictionary
+                representing one (for example,
+                `content.model_dump(exclude_none=True, mode="json")`), or a
+                list of `google.genai.types.Part` objects for multimodal
+                inputs.
             user_id (str):
                 Required. The ID of the user.
             session_id (str):
@@ -1347,23 +1380,15 @@ class AdkApp:
             Event dictionaries asynchronously.
 
         Raises:
-            TypeError: If message is not a string or a dictionary representing
-                a Content object.
+            TypeError: If message is not a string, a dictionary representing a
+                Content object, a Content, or a list of Parts.
             ValueError: If both session_id and session_events are specified.
         """
         from vertexai.agent_engines import _utils
         from google.genai import types
 
         _validate_user_id(user_id)
-        if isinstance(message, Dict):
-            content = types.Content.model_validate(message)
-        elif isinstance(message, str):
-            content = types.Content(role="user", parts=[types.Part(text=message)])
-        else:
-            raise TypeError(
-                "message must be a string or a dictionary representing"
-                " a Content object."
-            )
+        content = self._process_message_to_content(message, types)
 
         if not self._tmpl_attrs.get("runner"):
             self.set_up()
