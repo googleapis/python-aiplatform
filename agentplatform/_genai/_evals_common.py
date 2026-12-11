@@ -579,6 +579,7 @@ def _resolve_inference_configs(
         dict[str, types.EvaluationRunInferenceConfigOrDict]
     ] = None,
     parsed_agent_info: Optional[types.evals.AgentInfo] = None,
+    dest: Optional[str] = None,
 ) -> Optional[dict[str, types.EvaluationRunInferenceConfigOrDict]]:
     """Resolves inference configs for the evaluation run."""
     # Resolve agent config
@@ -607,7 +608,10 @@ def _resolve_inference_configs(
                 config.agent_configs = parsed_agent_info.agents
 
     if inference_configs:
-        for inference_config in inference_configs.values():
+        # Harbor configs are replaced with resolved copies in this new dict, so
+        # that a caller can reuse its dict with another `dest`.
+        resolved_configs = dict(inference_configs)
+        for candidate_name, inference_config in inference_configs.items():
             model_val = (
                 inference_config.get("model")
                 if isinstance(inference_config, dict)
@@ -621,6 +625,17 @@ def _resolve_inference_configs(
                     inference_config["model"] = normalized_model
                 else:
                     inference_config.model = normalized_model
+            harbor_run_config = (
+                inference_config.get("harbor_run_config")
+                if isinstance(inference_config, dict)
+                else inference_config.harbor_run_config
+            )
+            if harbor_run_config is not None:
+                # Harbor tasks have no prompt, so no prompt template applies.
+                resolved_configs[candidate_name] = _resolve_harbor_inference_config(
+                    api_client, inference_config, dest
+                )
+                continue
             prompt_template_val = (
                 inference_config.get("prompt_template")
                 if isinstance(inference_config, dict)
@@ -646,7 +661,85 @@ def _resolve_inference_configs(
                         inference_config.prompt_template = (
                             prompt_template_to_set.model_dump(exclude_none=True)
                         )
+        return resolved_configs
     return inference_configs
+
+
+def _resolve_harbor_inference_config(
+    api_client: BaseApiClient,
+    inference_config: types.EvaluationRunInferenceConfigOrDict,
+    dest: Optional[str],
+) -> types.EvaluationRunInferenceConfig:
+    """Returns a copy of a Harbor inference config with defaults filled in.
+
+    The copy has a full `agent_model` name, an `agent_model_config` (empty if
+    not set), and a `harbor_output_config` (`dest` if not set).
+    """
+    config = types.EvaluationRunInferenceConfig.model_validate(inference_config)
+    harbor_run_config = config.harbor_run_config
+    harbor_updates: dict[str, Any] = {}
+    if harbor_run_config.coding_agent:
+        coding_agent = harbor_run_config.coding_agent
+        agent_model_config = coding_agent.agent_model_config
+        if agent_model_config is None:
+            # The service requires the field. An empty config is valid for a
+            # model without thinking levels; for other models, the service
+            # error lists the levels to choose from.
+            agent_model_config = genai_types.GenerationConfig()
+        harbor_updates["coding_agent"] = coding_agent.model_copy(
+            update={
+                "agent_model": _normalize_harbor_agent_model(
+                    coding_agent.agent_model, api_client
+                ),
+                "agent_model_config": agent_model_config,
+            }
+        )
+    if harbor_run_config.harbor_output_config is None and dest:
+        harbor_updates["harbor_output_config"] = genai_types.OutputConfig(
+            gcs_destination=genai_types.GcsDestination(output_uri_prefix=dest)
+        )
+    return config.model_copy(
+        update={
+            "harbor_run_config": harbor_run_config.model_copy(update=harbor_updates)
+        }
+    )
+
+
+def _normalize_harbor_agent_model(
+    agent_model: Optional[str], api_client: BaseApiClient
+) -> Optional[str]:
+    """Expands a short Harbor agent model name to a full model resource name.
+
+    Accepts `publishers/{publisher}/models/{model}`, the Harbor form
+    `{publisher}/{model}` for the `google` and `anthropic` publishers, and a
+    model ID that starts with `gemini-` or `claude-`. The coding agent calls the
+    model in the location of the name, and all supported models serve from
+    `global`, so short names get `global`, not the client location. Other names
+    do not change: the service rejects an unsupported model and lists the
+    supported ones.
+    """
+    if not agent_model or agent_model.startswith("projects/"):
+        return agent_model
+    publisher, _, model_id = agent_model.rpartition("/")
+    if agent_model.startswith("publishers/"):
+        model_path = agent_model
+    elif publisher in ("google", "anthropic") and model_id:
+        model_path = f"publishers/{publisher}/models/{model_id}"
+    elif not publisher and model_id.startswith("gemini-"):
+        model_path = f"publishers/google/models/{model_id}"
+    elif not publisher and model_id.startswith("claude-"):
+        model_path = f"publishers/anthropic/models/{model_id}"
+    else:
+        return agent_model
+    project = getattr(api_client, "project", None)
+    if not project:
+        raise ValueError(
+            f"Cannot expand agent_model '{agent_model}' to a full model name"
+            " because the client has no project. Set the project on the"
+            " client, or pass a full name:"
+            " 'projects/{project}/locations/{location}/publishers/{publisher}/models/{model}'."
+        )
+    return f"projects/{project}/locations/global/{model_path}"
 
 
 def _is_gemini_agent_resource(agent: str) -> bool:
@@ -2936,7 +3029,8 @@ def _prebuilt_evaluation_run_metric(
 
 
 def _resolve_evaluation_run_metrics(
-    metrics: Union[list[types.EvaluationRunMetric], list[types.Metric]], api_client: Any
+    metrics: Optional[Union[list[types.EvaluationRunMetric], list[types.Metric]]],
+    api_client: Any,
 ) -> list[types.EvaluationRunMetric]:
     """Resolves a list of evaluation run metric instances, loading RubricMetric if necessary."""
     if not metrics:

@@ -110,6 +110,22 @@ MODEL_NAME = "projects/977012026409/locations/us-central1/publishers/google/mode
 EVAL_SET_NAME = (
     "projects/977012026409/locations/us-central1/evaluationSets/1936778737211146240"
 )
+# The Harbor test is recorded against autopush, which serves Harbor runs.
+_AUTOPUSH_BASE_URL = "https://us-central1-autopush-aiplatform.sandbox.googleapis.com/"
+_HARBOR_EVAL_SET_NAME = (
+    "projects/977012026409/locations/us-central1/evaluationSets/5860410170185613312"
+)
+_HARBOR_DEST = "gs://agent-eval-fishfood/sdk-replay/create-eval-run-harbor"
+# The service creates a Harbor run only if the caller can act as this service
+# account, so the test needs a real one.
+_HARBOR_SERVICE_ACCOUNT = "977012026409-compute@developer.gserviceaccount.com"
+_HARBOR_NETWORK_SPEC = types.NetworkSpec(
+    network="projects/model-evaluation-dev/global/networks/harbor-e2e-network",
+    subnetwork=(
+        "projects/model-evaluation-dev/regions/us-central1/subnetworks/"
+        "harbor-e2e-us-central1"
+    ),
+)
 
 
 def test_create_eval_run_data_source_evaluation_set(client):
@@ -862,6 +878,61 @@ def test_create_eval_run_with_red_teaming_config(client):
     rt_config = evaluation_run.analysis_configs[0].red_teaming_analysis_config
     assert rt_config.attack_categories == ["FINANCIAL_OR_CREDENTIAL_PHISHING"]
     assert rt_config.vulnerable_tools[0].tool_name == "search_flights"
+    assert evaluation_run.error is None
+
+
+def test_create_eval_run_with_harbor_run_config(client):
+    """Tests create_evaluation_run() with a Harbor coding agent and no metrics."""
+    client._api_client._http_options.api_version = "v1beta1"
+    client._api_client._http_options.base_url = _AUTOPUSH_BASE_URL
+
+    evaluation_run = client.evals.create_evaluation_run(
+        display_name="test_harbor_run_config",
+        dataset=types.EvaluationRunDataSource(evaluation_set=_HARBOR_EVAL_SET_NAME),
+        dest=_HARBOR_DEST,
+        inference_configs={
+            "antigravity-cli": types.EvaluationRunInferenceConfig(
+                harbor_run_config=types.HarborRunConfig(
+                    coding_agent=types.HarborCodingAgent(
+                        agent="antigravity-cli",
+                        agent_model="gemini-3.8-flash",
+                        agent_model_config=genai_types.GenerationConfig(
+                            thinking_config=genai_types.ThinkingConfig(
+                                thinking_level=genai_types.ThinkingLevel.HIGH
+                            )
+                        ),
+                    ),
+                    batch_job_config=types.HarborBatchJobConfig(
+                        network_spec=_HARBOR_NETWORK_SPEC
+                    ),
+                )
+            )
+        },
+        service_account=_HARBOR_SERVICE_ACCOUNT,
+    )
+
+    assert isinstance(evaluation_run, types.EvaluationRun)
+    assert evaluation_run.display_name == "test_harbor_run_config"
+    assert evaluation_run.service_account == _HARBOR_SERVICE_ACCOUNT
+    assert not evaluation_run.evaluation_config.metrics
+    inference_config = evaluation_run.inference_configs["antigravity-cli"]
+    coding_agent = inference_config.harbor_run_config.coding_agent
+    assert coding_agent.agent_model.endswith(
+        "/locations/global/publishers/google/models/gemini-3.8-flash"
+    )
+    assert (
+        coding_agent.agent_model_config.thinking_config.thinking_level
+        == genai_types.ThinkingLevel.HIGH
+    )
+    assert (
+        inference_config.harbor_run_config.batch_job_config.network_spec
+        == _HARBOR_NETWORK_SPEC
+    )
+    assert inference_config.harbor_run_config.harbor_output_config == (
+        genai_types.OutputConfig(
+            gcs_destination=genai_types.GcsDestination(output_uri_prefix=_HARBOR_DEST)
+        )
+    )
     assert evaluation_run.error is None
 
 

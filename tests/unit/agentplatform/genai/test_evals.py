@@ -24,6 +24,7 @@ import re
 import statistics
 import sys
 import tempfile
+from typing import Any
 from unittest import mock
 
 from google.api_core import exceptions as api_exceptions
@@ -83,6 +84,11 @@ _HARBOR_AGENT_MODEL = (
 )
 _HARBOR_NETWORK = "projects/my-project/global/networks/my-network"
 _HARBOR_SUBNETWORK = "projects/my-project/regions/us-central1/subnetworks/my-subnetwork"
+_HARBOR_EVALUATION_SET = "projects/123/locations/us-central1/evaluationSets/789"
+_HARBOR_EXPERIMENT = "projects/123/locations/us-central1/evaluationExperiments/e1"
+_HARBOR_RUN_RESPONSE_BODY = json.dumps(
+    {"name": "projects/123/locations/us-central1/evaluationRuns/456"}
+)
 
 
 _evals_common = _genai.evals._evals_common
@@ -94,6 +100,26 @@ pytestmark = pytest.mark.usefixtures("google_auth_mock")
 def _http_responses(*bodies: dict[str, object]) -> list[mock.MagicMock]:
     """Returns mock HTTP responses with the given JSON bodies, in order."""
     return [mock.MagicMock(body=json.dumps(body)) for body in bodies]
+
+
+def _harbor_inference_config(
+    agent_model: str = _HARBOR_AGENT_MODEL,
+) -> agentplatform_genai_types.EvaluationRunInferenceConfig:
+    """Returns a Harbor inference config that sets only the agent and model."""
+    return agentplatform_genai_types.EvaluationRunInferenceConfig(
+        harbor_run_config=agentplatform_genai_types.HarborRunConfig(
+            coding_agent=agentplatform_genai_types.HarborCodingAgent(
+                agent="antigravity-cli", agent_model=agent_model
+            )
+        )
+    )
+
+
+def _coding_agent(request_body: dict[str, Any]) -> dict[str, Any]:
+    """Returns the coding agent of the "coding-agent" candidate in a request."""
+    return request_body["inferenceConfigs"]["coding-agent"]["harborRunConfig"][
+        "coding_agent"
+    ]
 
 
 class TestDropEmptyColumns:
@@ -15337,4 +15363,266 @@ class TestGetEvaluationRun:
                     )
                 )
             )
+        }
+
+
+class TestCreateEvaluationRunHarbor:
+
+    def setup_method(self, method):
+        self.mock_api_client = mock.MagicMock()
+        self.mock_api_client.vertexai = True
+        self.mock_api_client.project = "my-project"
+        self.mock_api_client.request.return_value = mock.MagicMock(
+            body=_HARBOR_RUN_RESPONSE_BODY
+        )
+        self.evals_module = evals.Evals(api_client_=self.mock_api_client)
+
+    def _create_run(self, inference_configs, *, dest="gs://bucket/output", **kwargs):
+        """Creates an evaluation run and returns the request body."""
+        self.evals_module.create_evaluation_run(
+            dataset=agentplatform_genai_types.EvaluationRunDataSource(
+                evaluation_set=_HARBOR_EVALUATION_SET
+            ),
+            dest=dest,
+            inference_configs=inference_configs,
+            evaluation_experiment=_HARBOR_EXPERIMENT,
+            **kwargs,
+        )
+        return self.mock_api_client.request.call_args[0][2]
+
+    def test_create_evaluation_run_sends_harbor_config_and_service_account(self):
+        request_body = self._create_run(
+            {
+                "coding-agent": agentplatform_genai_types.EvaluationRunInferenceConfig(
+                    harbor_run_config=agentplatform_genai_types.HarborRunConfig(
+                        coding_agent=agentplatform_genai_types.HarborCodingAgent(
+                            agent="antigravity-cli",
+                            agent_model=_HARBOR_AGENT_MODEL,
+                            agent_model_config=genai_types.GenerationConfig(
+                                thinking_config=genai_types.ThinkingConfig(
+                                    thinking_level=genai_types.ThinkingLevel.HIGH
+                                )
+                            ),
+                        ),
+                        batch_job_config=agentplatform_genai_types.HarborBatchJobConfig(
+                            network_spec=agentplatform_genai_types.NetworkSpec(
+                                network=_HARBOR_NETWORK, subnetwork=_HARBOR_SUBNETWORK
+                            )
+                        ),
+                        harbor_output_config=genai_types.OutputConfig(
+                            gcs_destination=genai_types.GcsDestination(
+                                output_uri_prefix="gs://bucket/harbor-output"
+                            )
+                        ),
+                    ),
+                )
+            },
+            service_account=_HARBOR_SERVICE_ACCOUNT,
+        )
+
+        assert request_body["serviceAccount"] == _HARBOR_SERVICE_ACCOUNT
+        assert request_body["inferenceConfigs"] == {
+            "coding-agent": {
+                "harborRunConfig": {
+                    "coding_agent": {
+                        "agent": "antigravity-cli",
+                        "agent_model": _HARBOR_AGENT_MODEL,
+                        "agent_model_config": {
+                            "thinking_config": {"thinking_level": "HIGH"}
+                        },
+                    },
+                    "batch_job_config": {
+                        "network_spec": {
+                            "network": _HARBOR_NETWORK,
+                            "subnetwork": _HARBOR_SUBNETWORK,
+                        }
+                    },
+                    "harbor_output_config": {
+                        "gcs_destination": {
+                            "output_uri_prefix": "gs://bucket/harbor-output"
+                        }
+                    },
+                }
+            }
+        }
+
+    def test_create_evaluation_run_accepts_harbor_config_as_dict(self):
+        request_body = self._create_run(
+            {
+                "coding-agent": {
+                    "harbor_run_config": {
+                        "coding_agent": {
+                            "agent": "antigravity-cli",
+                            "agent_model": "gemini-model",
+                            "agent_model_config": {
+                                "thinking_config": {"thinking_level": "HIGH"}
+                            },
+                        }
+                    }
+                }
+            }
+        )
+
+        assert request_body["inferenceConfigs"] == {
+            "coding-agent": {
+                "harborRunConfig": {
+                    "coding_agent": {
+                        "agent": "antigravity-cli",
+                        "agent_model": _HARBOR_AGENT_MODEL,
+                        "agent_model_config": {
+                            "thinking_config": {"thinking_level": "HIGH"}
+                        },
+                    },
+                    "harbor_output_config": {
+                        "gcs_destination": {"output_uri_prefix": "gs://bucket/output"}
+                    },
+                }
+            }
+        }
+
+    @pytest.mark.parametrize(
+        ("agent_model", "expected_agent_model"),
+        [
+            (
+                "gemini-model",
+                "projects/my-project/locations/global/publishers/google/models/gemini-model",
+            ),
+            (
+                "claude-model",
+                "projects/my-project/locations/global/publishers/anthropic/models/claude-model",
+            ),
+            (
+                "google/gemini-model",
+                "projects/my-project/locations/global/publishers/google/models/gemini-model",
+            ),
+            (
+                "anthropic/claude-model",
+                "projects/my-project/locations/global/publishers/anthropic/models/claude-model",
+            ),
+            (
+                "publishers/google/models/gemini-model",
+                "projects/my-project/locations/global/publishers/google/models/gemini-model",
+            ),
+        ],
+    )
+    def test_create_evaluation_run_expands_short_agent_model(
+        self, agent_model, expected_agent_model
+    ):
+        request_body = self._create_run(
+            {"coding-agent": _harbor_inference_config(agent_model=agent_model)}
+        )
+
+        assert _coding_agent(request_body)["agent_model"] == expected_agent_model
+
+    @pytest.mark.parametrize(
+        "agent_model",
+        [
+            "projects/other-project/locations/us/publishers/anthropic/models/claude-model",
+            "other-model",
+            "models/gemini-model",
+        ],
+    )
+    def test_create_evaluation_run_keeps_full_or_unknown_agent_model(self, agent_model):
+        request_body = self._create_run(
+            {"coding-agent": _harbor_inference_config(agent_model=agent_model)}
+        )
+
+        assert _coding_agent(request_body)["agent_model"] == agent_model
+
+    def test_create_evaluation_run_short_agent_model_without_project_raises(self):
+        self.mock_api_client.project = None
+
+        with pytest.raises(ValueError, match="the client has no project"):
+            self._create_run(
+                {"coding-agent": _harbor_inference_config(agent_model="gemini-model")}
+            )
+
+    def test_create_evaluation_run_sends_empty_agent_model_config_if_not_set(self):
+        request_body = self._create_run({"coding-agent": _harbor_inference_config()})
+
+        assert _coding_agent(request_body)["agent_model_config"] == {}
+
+    def test_create_evaluation_run_uses_dest_for_harbor_output_if_not_set(self):
+        request_body = self._create_run(
+            {"coding-agent": _harbor_inference_config()}, dest="gs://bucket/output"
+        )
+
+        assert request_body["inferenceConfigs"]["coding-agent"] == {
+            "harborRunConfig": {
+                "coding_agent": {
+                    "agent": "antigravity-cli",
+                    "agent_model": _HARBOR_AGENT_MODEL,
+                    "agent_model_config": {},
+                },
+                "harbor_output_config": {
+                    "gcs_destination": {"output_uri_prefix": "gs://bucket/output"}
+                },
+            }
+        }
+
+    def test_create_evaluation_run_reused_inference_configs_use_new_dest(self):
+        inference_configs = {"coding-agent": _harbor_inference_config()}
+        self._create_run(inference_configs, dest="gs://bucket/first")
+
+        request_body = self._create_run(inference_configs, dest="gs://bucket/second")
+
+        assert request_body["inferenceConfigs"]["coding-agent"]["harborRunConfig"][
+            "harbor_output_config"
+        ] == {"gcs_destination": {"output_uri_prefix": "gs://bucket/second"}}
+
+    def test_create_evaluation_run_harbor_does_not_fetch_evaluation_set(self):
+        self._create_run({"coding-agent": _harbor_inference_config()})
+
+        assert [
+            call_args[0][:2]
+            for call_args in self.mock_api_client.request.call_args_list
+        ] == [("post", "evaluationRuns")]
+
+    def test_create_evaluation_run_without_metrics_sends_no_metrics(self):
+        request_body = self._create_run({"coding-agent": _harbor_inference_config()})
+
+        assert not request_body["evaluationConfig"].get("metrics")
+
+
+class TestAsyncCreateEvaluationRunHarbor:
+
+    def setup_method(self, method):
+        self.mock_api_client = mock.MagicMock()
+        self.mock_api_client.vertexai = True
+        self.mock_api_client.project = "my-project"
+        self.mock_api_client.async_request = mock.AsyncMock(
+            return_value=mock.MagicMock(body=_HARBOR_RUN_RESPONSE_BODY)
+        )
+
+    @pytest.mark.asyncio
+    async def test_async_create_evaluation_run_sends_resolved_harbor_config(self):
+        async_evals_module = evals.AsyncEvals(api_client_=self.mock_api_client)
+
+        await async_evals_module.create_evaluation_run(
+            dataset=agentplatform_genai_types.EvaluationRunDataSource(
+                evaluation_set=_HARBOR_EVALUATION_SET
+            ),
+            dest="gs://bucket/output",
+            inference_configs={
+                "coding-agent": _harbor_inference_config(agent_model="gemini-model")
+            },
+            service_account=_HARBOR_SERVICE_ACCOUNT,
+            evaluation_experiment=_HARBOR_EXPERIMENT,
+        )
+
+        request_body = self.mock_api_client.async_request.call_args[0][2]
+        assert request_body["serviceAccount"] == _HARBOR_SERVICE_ACCOUNT
+        assert request_body["inferenceConfigs"] == {
+            "coding-agent": {
+                "harborRunConfig": {
+                    "coding_agent": {
+                        "agent": "antigravity-cli",
+                        "agent_model": _HARBOR_AGENT_MODEL,
+                        "agent_model_config": {},
+                    },
+                    "harbor_output_config": {
+                        "gcs_destination": {"output_uri_prefix": "gs://bucket/output"}
+                    },
+                }
+            }
         }

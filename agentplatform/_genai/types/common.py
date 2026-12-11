@@ -2752,11 +2752,11 @@ class HarborCodingAgent(_common.BaseModel):
     )
     agent_model: Optional[str] = Field(
         default=None,
-        description="""The model that the coding agent calls. Format: `projects/{project}/locations/{location}/publishers/{publisher}/models/{model}`. The publisher is `google` or `anthropic`. To use a Claude model, enable it in Model Garden for the project of the evaluation run. If the model is not supported, the evaluation run is not created, and the error lists the supported models.""",
+        description="""The model that the coding agent calls. Format: `projects/{project}/locations/{location}/publishers/{publisher}/models/{model}`. `create_evaluation_run` also accepts a shorter name: `publishers/{publisher}/models/{model}`, `{publisher}/{model}`, or a model ID that starts with `gemini-` or `claude-`, for example `gemini-3.8-flash`. It adds the project of the client and the `global` location. The publisher is `google` or `anthropic`. To use a Claude model, enable it in Model Garden for the project of the evaluation run. If the model is not supported, the evaluation run is not created, and the error lists the supported models.""",
     )
     agent_model_config: Optional[genai_types.GenerationConfig] = Field(
         default=None,
-        description="""Generation settings of the model that the coding agent calls. Only `thinking_config.thinking_level` is supported. If the config sets other fields, the evaluation run is not created, and the error lists those fields. For a model that does not accept a thinking level, set an empty config.""",
+        description="""Generation settings of the model that the coding agent calls. Only `thinking_config.thinking_level` is supported. If the config sets other fields, the evaluation run is not created, and the error lists those fields. If the model accepts thinking levels, set one of them. For a model that does not accept a thinking level, set an empty config. If the level is not valid for the model, the evaluation run is not created, and the error lists the levels that the model accepts. If this field is not set, `create_evaluation_run` sends an empty config.""",
     )
 
 
@@ -2767,10 +2767,10 @@ class HarborCodingAgentDict(TypedDict, total=False):
     """The coding agent to run, for example "antigravity-cli"."""
 
     agent_model: Optional[str]
-    """The model that the coding agent calls. Format: `projects/{project}/locations/{location}/publishers/{publisher}/models/{model}`. The publisher is `google` or `anthropic`. To use a Claude model, enable it in Model Garden for the project of the evaluation run. If the model is not supported, the evaluation run is not created, and the error lists the supported models."""
+    """The model that the coding agent calls. Format: `projects/{project}/locations/{location}/publishers/{publisher}/models/{model}`. `create_evaluation_run` also accepts a shorter name: `publishers/{publisher}/models/{model}`, `{publisher}/{model}`, or a model ID that starts with `gemini-` or `claude-`, for example `gemini-3.8-flash`. It adds the project of the client and the `global` location. The publisher is `google` or `anthropic`. To use a Claude model, enable it in Model Garden for the project of the evaluation run. If the model is not supported, the evaluation run is not created, and the error lists the supported models."""
 
     agent_model_config: Optional[genai_types.GenerationConfig]
-    """Generation settings of the model that the coding agent calls. Only `thinking_config.thinking_level` is supported. If the config sets other fields, the evaluation run is not created, and the error lists those fields. For a model that does not accept a thinking level, set an empty config."""
+    """Generation settings of the model that the coding agent calls. Only `thinking_config.thinking_level` is supported. If the config sets other fields, the evaluation run is not created, and the error lists those fields. If the model accepts thinking levels, set one of them. For a model that does not accept a thinking level, set an empty config. If the level is not valid for the model, the evaluation run is not created, and the error lists the levels that the model accepts. If this field is not set, `create_evaluation_run` sends an empty config."""
 
 
 HarborCodingAgentOrDict = Union[HarborCodingAgent, HarborCodingAgentDict]
@@ -2839,7 +2839,7 @@ class HarborRunConfig(_common.BaseModel):
     )
     harbor_output_config: Optional[genai_types.OutputConfig] = Field(
         default=None,
-        description="""The Cloud Storage folder that the Harbor run writes its results to: the agent trajectories in ATIF format, the rewards, the verifier output, and the run state. Required.""",
+        description="""The Cloud Storage folder that the Harbor run writes its results to: the agent trajectories in ATIF format, the rewards, the verifier output, and the run state. Required. If it is not set, `create_evaluation_run` uses its `dest` argument.""",
     )
 
 
@@ -2853,7 +2853,7 @@ class HarborRunConfigDict(TypedDict, total=False):
     """Settings of the VM that runs the Harbor tasks."""
 
     harbor_output_config: Optional[genai_types.OutputConfig]
-    """The Cloud Storage folder that the Harbor run writes its results to: the agent trajectories in ATIF format, the rewards, the verifier output, and the run state. Required."""
+    """The Cloud Storage folder that the Harbor run writes its results to: the agent trajectories in ATIF format, the rewards, the verifier output, and the run state. Required. If it is not set, `create_evaluation_run` uses its `dest` argument."""
 
 
 HarborRunConfigOrDict = Union[HarborRunConfig, HarborRunConfigDict]
@@ -2882,7 +2882,7 @@ class EvaluationRunInferenceConfig(_common.BaseModel):
     )
     harbor_run_config: Optional[HarborRunConfig] = Field(
         default=None,
-        description="""Config to run an agent on the Harbor tasks of the evaluation set. If set, the evaluation run must set `service_account`, and this config must set `harbor_output_config`.""",
+        description="""Config to run an agent on the Harbor tasks of the evaluation set. If set, the evaluation run must set `service_account`, and this config must set `harbor_output_config`. If `harbor_output_config` is not set, `create_evaluation_run` uses its `dest` argument.""",
     )
 
 
@@ -2905,7 +2905,7 @@ class EvaluationRunInferenceConfigDict(TypedDict, total=False):
     """A map of agent IDs to their respective agent config."""
 
     harbor_run_config: Optional[HarborRunConfigDict]
-    """Config to run an agent on the Harbor tasks of the evaluation set. If set, the evaluation run must set `service_account`, and this config must set `harbor_output_config`."""
+    """Config to run an agent on the Harbor tasks of the evaluation set. If set, the evaluation run must set `service_account`, and this config must set `harbor_output_config`. If `harbor_output_config` is not set, `create_evaluation_run` uses its `dest` argument."""
 
 
 EvaluationRunInferenceConfigOrDict = Union[
@@ -3058,6 +3058,12 @@ class _CreateEvaluationRunParameters(_common.BaseModel):
         description="""Customer-managed encryption key spec for this EvaluationRun.
       If set, this EvaluationRun will be secured by this key.""",
     )
+    service_account: Optional[str] = Field(
+        default=None,
+        description="""The service account that the evaluation run uses to access Google
+      Cloud resources. Required if an inference config sets
+      `harbor_run_config`.""",
+    )
     config: Optional[CreateEvaluationRunConfig] = Field(
         default=None, description=""""""
     )
@@ -3095,6 +3101,11 @@ class _CreateEvaluationRunParametersDict(TypedDict, total=False):
     encryption_spec: Optional[genai_types.EncryptionSpec]
     """Customer-managed encryption key spec for this EvaluationRun.
       If set, this EvaluationRun will be secured by this key."""
+
+    service_account: Optional[str]
+    """The service account that the evaluation run uses to access Google
+      Cloud resources. Required if an inference config sets
+      `harbor_run_config`."""
 
     config: Optional[CreateEvaluationRunConfigDict]
     """"""
