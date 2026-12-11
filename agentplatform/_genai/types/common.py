@@ -1225,6 +1225,10 @@ class CandidateResponse(_common.BaseModel):
       provide the full output of an agent's run, including all turns and
       events, for direct evaluation.""",
     )
+    error: Optional[genai_types.GoogleRpcStatus] = Field(
+        default=None,
+        description="""Output only. The error from the model or agent. Set when the model or agent fails to produce a response.""",
+    )
 
 
 class CandidateResponseDict(TypedDict, total=False):
@@ -1247,6 +1251,9 @@ class CandidateResponseDict(TypedDict, total=False):
       which can involve single or multiple agents. This field is used to
       provide the full output of an agent's run, including all turns and
       events, for direct evaluation."""
+
+    error: Optional[genai_types.GoogleRpcStatus]
+    """Output only. The error from the model or agent. Set when the model or agent fails to produce a response."""
 
 
 CandidateResponseOrDict = Union[CandidateResponse, CandidateResponseDict]
@@ -1340,55 +1347,6 @@ class EvaluationItemRequestDict(TypedDict, total=False):
 EvaluationItemRequestOrDict = Union[EvaluationItemRequest, EvaluationItemRequestDict]
 
 
-class EvaluationItemResult(_common.BaseModel):
-    """Represents the result of an evaluation item."""
-
-    evaluation_request: Optional[str] = Field(
-        default=None, description="""The request item that was evaluated."""
-    )
-    evaluation_run: Optional[str] = Field(
-        default=None,
-        description="""The evaluation run that was used to generate the result.""",
-    )
-    request: Optional[EvaluationItemRequest] = Field(
-        default=None, description="""The request that was evaluated."""
-    )
-    metric: Optional[str] = Field(
-        default=None, description="""The metric that was evaluated."""
-    )
-    candidate_results: Optional[list[evals_types.CandidateResult]] = Field(
-        default=None, description="""The results for the metric."""
-    )
-    metadata: Optional[dict[str, Any]] = Field(
-        default=None, description="""Metadata about the evaluation result."""
-    )
-
-
-class EvaluationItemResultDict(TypedDict, total=False):
-    """Represents the result of an evaluation item."""
-
-    evaluation_request: Optional[str]
-    """The request item that was evaluated."""
-
-    evaluation_run: Optional[str]
-    """The evaluation run that was used to generate the result."""
-
-    request: Optional[EvaluationItemRequestDict]
-    """The request that was evaluated."""
-
-    metric: Optional[str]
-    """The metric that was evaluated."""
-
-    candidate_results: Optional[list[evals_types.CandidateResult]]
-    """The results for the metric."""
-
-    metadata: Optional[dict[str, Any]]
-    """Metadata about the evaluation result."""
-
-
-EvaluationItemResultOrDict = Union[EvaluationItemResult, EvaluationItemResultDict]
-
-
 class HarborTask(_common.BaseModel):
     """Represents a Harbor task."""
 
@@ -1420,6 +1378,62 @@ class HarborTaskDict(TypedDict, total=False):
 
 
 HarborTaskOrDict = Union[HarborTask, HarborTaskDict]
+
+
+class EvaluationItemResult(_common.BaseModel):
+    """Represents the result of an evaluation item."""
+
+    evaluation_request: Optional[str] = Field(
+        default=None, description="""The request item that was evaluated."""
+    )
+    evaluation_run: Optional[str] = Field(
+        default=None,
+        description="""The evaluation run that was used to generate the result.""",
+    )
+    request: Optional[EvaluationItemRequest] = Field(
+        default=None, description="""The request that was evaluated."""
+    )
+    metric: Optional[str] = Field(
+        default=None, description="""The metric that was evaluated."""
+    )
+    candidate_results: Optional[list[evals_types.CandidateResult]] = Field(
+        default=None, description="""The results for the metric."""
+    )
+    metadata: Optional[dict[str, Any]] = Field(
+        default=None, description="""Metadata about the evaluation result."""
+    )
+    harbor_task: Optional[HarborTask] = Field(
+        default=None,
+        description="""Output only. The Harbor task that was run. Set for the results of evaluation runs over `HARBOR_TASK` items.""",
+    )
+
+
+class EvaluationItemResultDict(TypedDict, total=False):
+    """Represents the result of an evaluation item."""
+
+    evaluation_request: Optional[str]
+    """The request item that was evaluated."""
+
+    evaluation_run: Optional[str]
+    """The evaluation run that was used to generate the result."""
+
+    request: Optional[EvaluationItemRequestDict]
+    """The request that was evaluated."""
+
+    metric: Optional[str]
+    """The metric that was evaluated."""
+
+    candidate_results: Optional[list[evals_types.CandidateResult]]
+    """The results for the metric."""
+
+    metadata: Optional[dict[str, Any]]
+    """Metadata about the evaluation result."""
+
+    harbor_task: Optional[HarborTaskDict]
+    """Output only. The Harbor task that was run. Set for the results of evaluation runs over `HARBOR_TASK` items."""
+
+
+EvaluationItemResultOrDict = Union[EvaluationItemResult, EvaluationItemResultDict]
 
 
 class EvaluationItem(_common.BaseModel):

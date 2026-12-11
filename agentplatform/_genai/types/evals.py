@@ -1004,6 +1004,10 @@ class CandidateResult(_common.BaseModel):
     additional_results: Optional[dict[str, Any]] = Field(
         default=None, description="""Additional results for the metric."""
     )
+    error: Optional[genai_types.GoogleRpcStatus] = Field(
+        default=None,
+        description="""Output only. The error from the evaluation of the candidate for the metric. Set instead of `score` when the evaluation fails.""",
+    )
 
 
 class CandidateResultDict(TypedDict, total=False):
@@ -1026,6 +1030,9 @@ class CandidateResultDict(TypedDict, total=False):
 
     additional_results: Optional[dict[str, Any]]
     """Additional results for the metric."""
+
+    error: Optional[genai_types.GoogleRpcStatus]
+    """Output only. The error from the evaluation of the candidate for the metric. Set instead of `score` when the evaluation fails."""
 
 
 CandidateResultOrDict = Union[CandidateResult, CandidateResultDict]

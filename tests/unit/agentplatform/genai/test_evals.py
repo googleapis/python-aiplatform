@@ -15245,6 +15245,99 @@ class TestGetEvaluationItem:
             gcs_uri="gs://bucket/dataset/task-1",
         )
 
+    @mock.patch.object(_evals_common, "_gcs_utils")
+    def test_get_evaluation_item_reads_harbor_result_from_gcs(self, mock_gcs_utils):
+        self.mock_response.body = json.dumps(
+            {
+                "name": "projects/123/locations/us-central1/evaluationItems/789",
+                "evaluationItemType": "RESULT",
+                "gcsUri": "gs://bucket/results/result_789.json",
+            }
+        )
+        mock_gcs_utils.GcsUtils.return_value.read_file_contents.return_value = (
+            json.dumps(
+                {
+                    "evaluationRun": (
+                        "projects/123/locations/us-central1/evaluationRuns/456"
+                    ),
+                    "candidateResults": [
+                        {
+                            "candidate": "coding-agent",
+                            "metric": "harbor/reward",
+                            "score": 1.0,
+                        }
+                    ],
+                    "harborTask": {
+                        "dataset": "my-org/my-dataset",
+                        "task": "task-1",
+                        "gcsUri": "gs://bucket/dataset/task-1",
+                    },
+                }
+            )
+        )
+        evals_module = evals.Evals(api_client_=self.mock_api_client)
+
+        evaluation_item = evals_module.get_evaluation_item(
+            name="projects/123/locations/us-central1/evaluationItems/789"
+        )
+
+        assert evaluation_item.evaluation_response == (
+            agentplatform_genai_types.EvaluationItemResult(
+                evaluation_run="projects/123/locations/us-central1/evaluationRuns/456",
+                candidate_results=[
+                    agentplatform_genai_types.evals.CandidateResult(
+                        candidate="coding-agent", metric="harbor/reward", score=1.0
+                    )
+                ],
+                harbor_task=agentplatform_genai_types.HarborTask(
+                    dataset="my-org/my-dataset",
+                    task="task-1",
+                    gcs_uri="gs://bucket/dataset/task-1",
+                ),
+            )
+        )
+
+    @mock.patch.object(_evals_common, "_gcs_utils")
+    def test_get_evaluation_item_reads_harbor_errors_from_gcs(self, mock_gcs_utils):
+        self.mock_response.body = json.dumps(
+            {
+                "name": "projects/123/locations/us-central1/evaluationItems/789",
+                "evaluationItemType": "RESULT",
+                "gcsUri": "gs://bucket/results/result_789.json",
+            }
+        )
+        agent_error = {"code": 13, "message": "NonZeroAgentExitCodeError: exit 1"}
+        mock_gcs_utils.GcsUtils.return_value.read_file_contents.return_value = (
+            json.dumps(
+                {
+                    "candidateResults": [
+                        {
+                            "candidate": "coding-agent",
+                            "metric": "harbor",
+                            "error": agent_error,
+                        }
+                    ],
+                    "request": {
+                        "candidateResponses": [
+                            {"candidate": "coding-agent", "error": agent_error}
+                        ]
+                    },
+                }
+            )
+        )
+        evals_module = evals.Evals(api_client_=self.mock_api_client)
+
+        evaluation_item = evals_module.get_evaluation_item(
+            name="projects/123/locations/us-central1/evaluationItems/789"
+        )
+
+        expected_error = genai_types.GoogleRpcStatus(
+            code=13, message="NonZeroAgentExitCodeError: exit 1"
+        )
+        result = evaluation_item.evaluation_response
+        assert result.candidate_results[0].error == expected_error
+        assert result.request.candidate_responses[0].error == expected_error
+
 
 class TestGetEvaluationRun:
 
