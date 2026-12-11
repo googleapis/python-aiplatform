@@ -35,7 +35,6 @@ from . import _evals_utils
 from . import evals
 from . import types
 
-
 logger = logging.getLogger(__name__)
 _MAX_RETRIES = 5
 
@@ -1060,7 +1059,7 @@ class PredefinedMetricHandler(MetricHandler[types.Metric]):
                 f"Response content missing for candidate {response_index}."
             )
 
-        if self.metric.name == "tool_use_quality_v1":
+        if self.metric.name.startswith("tool_use_quality"):
             has_tool_call = _has_tool_call(eval_case.intermediate_events)
 
             # Check agent_data for tool calls if intermediate_events is empty
@@ -1073,8 +1072,9 @@ class PredefinedMetricHandler(MetricHandler[types.Metric]):
 
             if not has_tool_call:
                 logger.warning(
-                    "Metric 'tool_use_quality_v1' requires tool usage in "
+                    "Metric '%s' requires tool usage in "
                     "'intermediate_events' or 'agent_data', but no tool usage was found for case %s.",
+                    self.metric.name,
                     eval_case.eval_case_id,
                 )
 

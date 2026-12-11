@@ -30,7 +30,7 @@ def test_evaluation_result(client):
     )
 
     metrics_to_run = [
-        types.RubricMetric.TEXT_QUALITY,
+        types.RubricMetric.TEXT_QUALITY(version="v1"),
     ]
 
     evaluation_result = client.evals.evaluate(
@@ -71,7 +71,7 @@ def test_evaluation_byor(client):
     )
 
     metrics_to_run = [
-        types.RubricMetric.GENERAL_QUALITY,
+        types.RubricMetric.GENERAL_QUALITY(version="v1"),
     ]
 
     evaluation_result = client.evals.evaluate(
@@ -328,7 +328,7 @@ def test_evaluation_agent_data(client):
     eval_dataset = types.EvaluationDataset(eval_cases=[eval_case])
 
     metrics = [
-        types.RubricMetric.MULTI_TURN_TRAJECTORY_QUALITY,
+        types.RubricMetric.MULTI_TURN_TRAJECTORY_QUALITY(version="v1"),
     ]
 
     evaluation_result = client.evals.evaluate(dataset=eval_dataset, metrics=metrics)
@@ -562,11 +562,11 @@ def test_evaluation_single_turn_agent_data(client):
 
     metrics = [
         types.RubricMetric.FINAL_RESPONSE_QUALITY(version="v1"),
-        types.RubricMetric.TOOL_USE_QUALITY,
-        types.RubricMetric.HALLUCINATION,
-        types.RubricMetric.SAFETY,
-        types.RubricMetric.GENERAL_QUALITY,
-        types.RubricMetric.TEXT_QUALITY,
+        types.RubricMetric.TOOL_USE_QUALITY(version="v1"),
+        types.RubricMetric.HALLUCINATION(version="v1"),
+        types.RubricMetric.SAFETY(version="v1"),
+        types.RubricMetric.GENERAL_QUALITY(version="v1"),
+        types.RubricMetric.TEXT_QUALITY(version="v1"),
     ]
 
     evaluation_result = client.evals.evaluate(dataset=eval_dataset, metrics=metrics)
@@ -594,7 +594,7 @@ def test_evaluation_with_interaction_id(client):
     evaluation_result = client.evals.evaluate(
         dataset=eval_dataset,
         agent=("projects/model-evaluation-dev/locations/global/agents/test-agent-eval"),
-        metrics=[types.RubricMetric.MULTI_TURN_TASK_SUCCESS],
+        metrics=[types.RubricMetric.MULTI_TURN_TASK_SUCCESS(version="v1")],
     )
 
     assert isinstance(evaluation_result, types.EvaluationResult)
@@ -634,7 +634,7 @@ def test_evaluation_with_interaction_resolution(client):
 
     evaluation_result = client.evals.evaluate(
         dataset=eval_dataset,
-        metrics=[types.RubricMetric.MULTI_TURN_TASK_SUCCESS],
+        metrics=[types.RubricMetric.MULTI_TURN_TASK_SUCCESS(version="v1")],
     )
 
     assert isinstance(evaluation_result, types.EvaluationResult)

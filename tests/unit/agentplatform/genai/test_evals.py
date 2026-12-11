@@ -34,6 +34,7 @@ import agentplatform
 from google.cloud.aiplatform import initializer as aiplatform_initializer
 from agentplatform import _genai
 from agentplatform._genai import _evals_builtin_tools
+from agentplatform._genai import _evals_constant
 from agentplatform._genai import _evals_data_converters
 from agentplatform._genai import _evals_metric_handlers
 from agentplatform._genai import _evals_visualization
@@ -7697,10 +7698,10 @@ class TestMetric:
 class TestPrebuiltMetricLoaderGroundedness:
     """Unit tests for legacy RubricMetric.GROUNDEDNESS alias to grounding_v1."""
 
-    def test_grounding_resolves_to_grounding_v1(self):
+    def test_grounding_resolves_to_latest(self):
         lazy_metric = agentplatform_genai_types.RubricMetric.GROUNDING
         assert lazy_metric.name == "GROUNDING"
-        assert lazy_metric._get_api_metric_spec_name() == "grounding_v1"
+        assert lazy_metric._get_api_metric_spec_name() == "grounding_v3"
 
     def test_groundedness_aliases_grounding_v1(self):
         lazy_metric = agentplatform_genai_types.RubricMetric.GROUNDEDNESS
@@ -7729,24 +7730,22 @@ class TestPrebuiltMetricLoaderVersionPinning:
     """Verifies version pinning and default resolution for RubricMetric properties."""
 
     @pytest.mark.parametrize(
-        "prop_name,expected_spec",
+        "prop_name,version,expected_spec",
         [
-            ("GENERAL_QUALITY", "general_quality_v1"),
-            ("TEXT_QUALITY", "text_quality_v1"),
-            ("INSTRUCTION_FOLLOWING", "instruction_following_v1"),
-            ("SAFETY", "safety_v1"),
-            ("MULTI_TURN_GENERAL_QUALITY", "multi_turn_general_quality_v1"),
-            ("MULTI_TURN_TEXT_QUALITY", "multi_turn_text_quality_v1"),
-            ("FINAL_RESPONSE_REFERENCE_FREE", "final_response_reference_free_v1"),
-            ("HALLUCINATION", "hallucination_v1"),
-            ("TOOL_USE_QUALITY", "tool_use_quality_v1"),
-            ("GECKO_TEXT2IMAGE", "gecko_text2image_v1"),
-            ("GECKO_TEXT2VIDEO", "gecko_text2video_v1"),
+            ("GENERAL_QUALITY", "v1", "general_quality_v1"),
+            ("SAFETY", "v1", "safety_v1"),
+            ("TOOL_USE_QUALITY", "v1", "tool_use_quality_v1"),
+            ("FINAL_RESPONSE_MATCH", "v2", "final_response_match_v2"),
+            ("GECKO_TEXT2IMAGE", "v2", "gecko_text2image_v2"),
         ],
     )
-    def test_predefined_property_pins_to_v1(self, prop_name, expected_spec):
-        lazy_metric = getattr(agentplatform_genai_types.RubricMetric, prop_name)
-        assert lazy_metric.version == "v1"
+    def test_predefined_property_accepts_explicit_version(
+        self, prop_name, version, expected_spec
+    ):
+        lazy_metric = getattr(agentplatform_genai_types.RubricMetric, prop_name)(
+            version=version
+        )
+        assert lazy_metric.version == version
         assert lazy_metric._get_api_metric_spec_name() == expected_spec
 
     @pytest.mark.parametrize(
@@ -7766,14 +7765,14 @@ class TestPrebuiltMetricLoaderVersionPinning:
         assert lazy_metric.version == "v1"
         assert lazy_metric._get_api_metric_spec_name() is None
 
-    def test_final_response_quality_defaults_to_v2(self):
+    def test_final_response_quality_defaults_to_latest(self):
         _evals_metric_loaders.LazyLoadedPrebuiltMetric._cache.clear()
         lazy_metric = agentplatform_genai_types.RubricMetric.FINAL_RESPONSE_QUALITY
         assert lazy_metric.version is None
-        assert lazy_metric._get_api_metric_spec_name() == "final_response_quality_v2"
+        assert lazy_metric._get_api_metric_spec_name() == "final_response_quality_v3"
         resolved = lazy_metric.resolve(api_client=mock.MagicMock())
         assert isinstance(resolved, agentplatform_genai_types.Metric)
-        assert resolved.name == "final_response_quality_v2"
+        assert resolved.name == "final_response_quality_v3"
 
     def test_final_response_quality_explicit_v1(self):
         _evals_metric_loaders.LazyLoadedPrebuiltMetric._cache.clear()
@@ -7789,12 +7788,74 @@ class TestPrebuiltMetricLoaderVersionPinning:
         _evals_metric_loaders.LazyLoadedPrebuiltMetric._cache.clear()
         api_client = mock.MagicMock()
         rubric = agentplatform_genai_types.RubricMetric
-        v2_first = rubric.FINAL_RESPONSE_QUALITY.resolve(api_client)
+        latest_first = rubric.FINAL_RESPONSE_QUALITY.resolve(api_client)
         v1_first = rubric.FINAL_RESPONSE_QUALITY(version="v1").resolve(api_client)
-        v2_second = rubric.FINAL_RESPONSE_QUALITY.resolve(api_client)
+        latest_second = rubric.FINAL_RESPONSE_QUALITY.resolve(api_client)
         v1_second = rubric.FINAL_RESPONSE_QUALITY(version="v1").resolve(api_client)
-        assert v2_first.name == v2_second.name == "final_response_quality_v2"
+        assert latest_first.name == latest_second.name == "final_response_quality_v3"
         assert v1_first.name == v1_second.name == "final_response_quality_v1"
+
+
+class TestPrebuiltMetricLatestVersion:
+    """Verifies that metrics without a version resolve to the latest specs."""
+
+    @pytest.mark.parametrize(
+        "name,expected_spec",
+        [
+            ("GENERAL_QUALITY", "general_quality_v3"),
+            ("INSTRUCTION_FOLLOWING", "instruction_following_v3"),
+            ("TEXT_QUALITY", "text_quality_v3"),
+            ("GROUNDING", "grounding_v3"),
+            ("HALLUCINATION", "hallucination_v3"),
+            ("SAFETY", "safety_v4"),
+            ("MULTI_TURN_GENERAL_QUALITY", "multi_turn_general_quality_v3"),
+            ("MULTI_TURN_TEXT_QUALITY", "multi_turn_text_quality_v3"),
+            ("MULTI_TURN_TASK_SUCCESS", "multi_turn_task_success_v2"),
+            ("MULTI_TURN_TOOL_USE_QUALITY", "multi_turn_tool_use_quality_v2"),
+            ("MULTI_TURN_TRAJECTORY_QUALITY", "multi_turn_trajectory_quality_v3"),
+            ("TOOL_USE_QUALITY", "tool_use_quality_v3"),
+            ("FINAL_RESPONSE_QUALITY", "final_response_quality_v3"),
+            ("FINAL_RESPONSE_MATCH", "final_response_match_v4"),
+            ("FINAL_RESPONSE_REFERENCE_FREE", "final_response_reference_free_v3"),
+            ("GECKO_TEXT2IMAGE", "gecko_text2image_v3"),
+            ("GECKO_TEXT2VIDEO", "gecko_text2video_v3"),
+        ],
+    )
+    def test_unversioned_metric_resolves_to_latest(self, name, expected_spec):
+        lazy_metric = _evals_metric_loaders.LazyLoadedPrebuiltMetric(name=name)
+        assert lazy_metric._get_api_metric_spec_name() == expected_spec
+        assert expected_spec in _evals_constant.SUPPORTED_PREDEFINED_METRICS
+
+    @pytest.mark.parametrize("name", sorted(_evals_constant.METRIC_LATEST_SPEC_NAME))
+    def test_rubric_metric_property_resolves_to_latest(self, name):
+        lazy_metric = getattr(agentplatform_genai_types.RubricMetric, name.upper())
+        assert lazy_metric.version is None
+        assert (
+            lazy_metric._get_api_metric_spec_name()
+            == _evals_constant.METRIC_LATEST_SPEC_NAME[name]
+        )
+
+    def test_string_metric_name_resolves_to_latest(self):
+        _evals_metric_loaders.LazyLoadedPrebuiltMetric._cache.clear()
+        resolved = _evals_common._resolve_metrics(
+            ["general_quality"], api_client=mock.MagicMock()
+        )
+        assert resolved[0].name == "general_quality_v3"
+
+    @pytest.mark.parametrize(
+        "name,version,expected_spec",
+        [
+            ("GENERAL_QUALITY", "v2", "general_quality_v2"),
+            ("SAFETY", "v3", "safety_v3"),
+            ("FINAL_RESPONSE_MATCH", "v3", "final_response_match_v3"),
+            ("MULTI_TURN_TASK_SUCCESS", "v1", "multi_turn_task_success_v1"),
+        ],
+    )
+    def test_earlier_version_can_be_pinned(self, name, version, expected_spec):
+        lazy_metric = _evals_metric_loaders.LazyLoadedPrebuiltMetric(
+            name=name, version=version
+        )
+        assert lazy_metric._get_api_metric_spec_name() == expected_spec
 
 
 class TestMergeResponseDatasets:
@@ -8813,8 +8874,9 @@ class TestPredefinedMetricHandler:
         )
         handler._build_request_payload(eval_case, response_index=0)
         mock_warning.assert_called_once_with(
-            "Metric 'tool_use_quality_v1' requires tool usage in "
+            "Metric '%s' requires tool usage in "
             "'intermediate_events' or 'agent_data', but no tool usage was found for case %s.",
+            "tool_use_quality_v1",
             "case-no-tool-call",
         )
 
@@ -9363,8 +9425,8 @@ class TestEvalsRunEvaluation:
         assert isinstance(result, agentplatform_genai_types.EvaluationResult)
         assert result.evaluation_dataset == [input_dataset]
         assert len(result.summary_metrics) == 2
-        assert result.summary_metrics[0].metric_name == "hallucination_v1"
-        assert result.summary_metrics[1].metric_name == "tool_use_quality_v1"
+        assert result.summary_metrics[0].metric_name == "hallucination_v3"
+        assert result.summary_metrics[1].metric_name == "tool_use_quality_v3"
 
     @mock.patch.object(_evals_data_converters, "get_dataset_converter")
     def test_execute_evaluation_with_openai_schema(
@@ -12512,7 +12574,7 @@ class TestJudgeModelStepConfigs:
         )
 
         predefined_spec = resolved[0].metric_config.predefined_metric_spec
-        assert predefined_spec.metric_spec_name == "final_response_quality_v2"
+        assert predefined_spec.metric_spec_name == "final_response_quality_v3"
         assert predefined_spec.metric_spec_parameters == {"guidelines": "Be concise."}
 
     @pytest.mark.parametrize(
@@ -13911,14 +13973,14 @@ class TestValidateManagedAgentMetrics:
             [agentplatform_genai_types.Metric(name="final_response_quality_v2")],
         )
 
-    def test_resolved_final_response_quality_passes(self):
+    @pytest.mark.parametrize(
+        "prop_name", ["SAFETY", "FINAL_RESPONSE_QUALITY", "MULTI_TURN_TASK_SUCCESS"]
+    )
+    def test_resolved_default_metric_passes(self, prop_name):
         _evals_metric_loaders.LazyLoadedPrebuiltMetric._cache.clear()
-        resolved_metric = (
-            agentplatform_genai_types.RubricMetric.FINAL_RESPONSE_QUALITY.resolve(
-                api_client=mock.MagicMock()
-            )
-        )
-        assert resolved_metric.name == "final_response_quality_v2"
+        resolved_metric = getattr(
+            agentplatform_genai_types.RubricMetric, prop_name
+        ).resolve(api_client=mock.MagicMock())
         _evals_common._validate_managed_agent_metrics(
             self.MANAGED_AGENT,
             [resolved_metric],
