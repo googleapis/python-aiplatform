@@ -156,9 +156,23 @@ def persistent_resource_to_cluster(
     Returns:
         Cluster.
     """
-    dashboard_address = persistent_resource.resource_runtime.access_uris.get(
-        "RAY_DASHBOARD_URI"
-    )
+    dashboard_address = None
+    if persistent_resource.state == PersistentResource.State.RUNNING:
+        raw_dashboard_address = (
+            persistent_resource.resource_runtime.access_uris.get(
+                "RAY_DASHBOARD_URI"
+            )
+        )
+        if raw_dashboard_address is not None:
+            if _validation_utils.valid_dashboard_address(raw_dashboard_address):
+                dashboard_address = raw_dashboard_address
+            else:
+                logging.warning(
+                    "[Ray on Vertex AI]: Ignoring untrusted dashboard address "
+                    "for cluster %s: %r",
+                    persistent_resource.name,
+                    raw_dashboard_address,
+                )
     cluster = Cluster(
         cluster_resource_name=persistent_resource.name,
         network=persistent_resource.network,

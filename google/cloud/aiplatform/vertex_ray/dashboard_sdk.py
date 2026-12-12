@@ -49,6 +49,12 @@ def get_job_submission_client_cluster_info(
     """
     if _validation_utils.valid_dashboard_address(address):
         dashboard_address = address
+    elif _validation_utils.looks_like_dashboard_address(address):
+        raise ValueError(
+            "[Ray on Vertex AI]: Invalid dashboard address: "
+            f"{address!r}. Expected a bare trusted Vertex AI dashboard "
+            "hostname (without scheme, port, path, or query)."
+        )
     else:
         address = _validation_utils.maybe_reconstruct_resource_name(address)
         _validation_utils.valid_resource_name(address)
@@ -64,6 +70,12 @@ def get_job_submission_client_cluster_info(
             raise RuntimeError(
                 "[Ray on Vertex AI]: Unable to obtain a response from the backend."
             )
+    if not _validation_utils.valid_dashboard_address(dashboard_address):
+        raise ValueError(
+            "[Ray on Vertex AI]: Invalid dashboard address: "
+            f"{dashboard_address!r}. Expected a trusted Vertex AI "
+            "dashboard hostname."
+        )
     # If passing the dashboard uri, programmatically get headers
     bearer_token = _validation_utils.get_bearer_token()
     if kwargs.get("headers", None) is None:
