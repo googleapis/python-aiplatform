@@ -1,5 +1,17 @@
 # Changelog
 
+## [2.13.0](https://github.com/googleapis/python-aiplatform/compare/v2.12.0...v2.13.0) (2026-12-12)
+
+
+### Features
+
+* GenAI Client(evals) - Add Harbor run config types to evaluation runs ([b9fe327](https://github.com/googleapis/python-aiplatform/commit/b9fe3278f16b4bf08c83a1d94b447b3dc0611ac6))
+* GenAI Client(evals) - Add Harbor task and error fields to evaluation item results ([4019ef6](https://github.com/googleapis/python-aiplatform/commit/4019ef60f948ffced6ec807decf4ce8ddce19320))
+* GenAI Client(evals) - Import a Harbor dataset in create_evaluation_run ([39cecd9](https://github.com/googleapis/python-aiplatform/commit/39cecd9c24fa90239acdce738b163c8358679932))
+* GenAI Client(evals) - Show Harbor rewards in the results of get_evaluation_run ([981e63e](https://github.com/googleapis/python-aiplatform/commit/981e63eb72d81e537b04d13b69bf06f6e605d277))
+* GenAI Client(evals) - Support Harbor coding agents in create_evaluation_run ([bcdfd1c](https://github.com/googleapis/python-aiplatform/commit/bcdfd1c46b36e503a059b07e46b9d54d5a68bcf1))
+* Update discovery doc ([f100a63](https://github.com/googleapis/python-aiplatform/commit/f100a63cf6bcba05b8d544dd6b21d7fbbf45923d))
+
 ## [2.12.0](https://github.com/googleapis/python-aiplatform/compare/v2.11.0...v2.12.0) (2026-12-08)
 
 
