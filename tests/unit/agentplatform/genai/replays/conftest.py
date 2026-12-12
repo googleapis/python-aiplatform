@@ -193,12 +193,18 @@ EVAL_ITEM_REQUEST_GCS_URI = "gs://lakeyk-limited-bucket/agora_eval_080525/reques
 EVAL_ITEM_RESULT_GCS_URI = "gs://lakeyk-limited-bucket/agora_eval_080525/result_"
 EVAL_ITEM_REQUEST_GCS_URI_2 = "gs://lakeyk-limited-bucket/eval-data/request_"
 EVAL_ITEM_RESULT_GCS_URI_2 = "gs://lakeyk-limited-bucket/eval-data/result_"
+HARBOR_EVAL_ITEM_RESULT_GCS_URI = (
+    "gs://agent-eval-fishfood/sdk-colab/harbor-cuj1/20261108-093558/runs/set/result_"
+)
 EVAL_GCS_URI_ITEMS = {
     EVAL_CONFIG_GCS_URI: "test_resources/mock_eval_config.yaml",
     EVAL_ITEM_REQUEST_GCS_URI: "test_resources/request_4813679498589372416.json",
     EVAL_ITEM_RESULT_GCS_URI: "test_resources/result_1486082323915997184.json",
     EVAL_ITEM_REQUEST_GCS_URI_2: "test_resources/request_4813679498589372416.json",
     EVAL_ITEM_RESULT_GCS_URI_2: "test_resources/result_1486082323915997184.json",
+    HARBOR_EVAL_ITEM_RESULT_GCS_URI: (
+        "test_resources/harbor_result_7163861413704761344.json"
+    ),
 }
 
 
@@ -221,6 +227,10 @@ def _mock_read_file_contents_side_effect(uri: str):
     ):
         local_mock_file_path = os.path.join(
             current_dir, EVAL_GCS_URI_ITEMS[EVAL_ITEM_RESULT_GCS_URI]
+        )
+    elif uri.startswith(HARBOR_EVAL_ITEM_RESULT_GCS_URI):
+        local_mock_file_path = os.path.join(
+            current_dir, EVAL_GCS_URI_ITEMS[HARBOR_EVAL_ITEM_RESULT_GCS_URI]
         )
 
     if local_mock_file_path:

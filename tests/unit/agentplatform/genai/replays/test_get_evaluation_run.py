@@ -95,6 +95,46 @@ def test_get_eval_run_eval_set_source(client):
     )
 
 
+def test_get_eval_run_harbor(client):
+    """Tests that get_evaluation_run() shows the rewards of a Harbor run."""
+    client._api_client._http_options.api_version = "v1beta1"
+    client._api_client._http_options.base_url = (
+        "https://us-central1-autopush-aiplatform.sandbox.googleapis.com/"
+    )
+    evaluation_run = client.evals.get_evaluation_run(
+        name="projects/977012026409/locations/us-central1/evaluationRuns/7874126134038757376",
+        include_evaluation_items=True,
+    )
+
+    eval_result = evaluation_run.evaluation_item_results
+    assert eval_result.summary_metrics == [
+        types.AggregatedMetricResult(
+            metric_name="harbor_result",
+            mean_score=1.0,
+            stdev_score=0.0,
+            num_cases_error=0,
+        ),
+        types.AggregatedMetricResult(
+            metric_name="multi_turn_task_success_v1", mean_score=1.0, stdev_score=0.0
+        ),
+        types.AggregatedMetricResult(
+            metric_name="multi_turn_tool_use_quality_v1",
+            mean_score=1.0,
+            stdev_score=0.0,
+        ),
+        types.AggregatedMetricResult(
+            metric_name="multi_turn_trajectory_quality_v1",
+            mean_score=0.16666666666666666,
+            stdev_score=0.23570226039551584,
+        ),
+    ]
+    assert eval_result.metadata.candidate_names == ["antigravity-cli-gemini-3.8-flash"]
+    assert [
+        case.response_candidate_results[0].metric_results["harbor_result/reward"].score
+        for case in eval_result.eval_case_results
+    ] == [1.0, 1.0, 1.0]
+
+
 pytest_plugins = ("pytest_asyncio",)
 
 

@@ -23,9 +23,10 @@ import json
 import logging
 import os
 import random
+import statistics
 import threading
 import time
-from typing import Any, Callable, Literal, Optional, Union, cast
+from typing import Any, Callable, Iterable, Literal, Optional, Union, cast
 import uuid
 
 from google.api_core import exceptions as api_exceptions
@@ -3971,10 +3972,143 @@ def _convert_gcs_to_evaluation_item_request(
     return types.EvaluationItemRequest()
 
 
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _is_harbor_metric(metric: Optional[str]) -> bool:
+    return bool(metric) and (
+        metric == _evals_constant.HARBOR_SUMMARY_METRIC
+        or metric.startswith(f"{_evals_constant.HARBOR_SUMMARY_METRIC}/")
+    )
+
+
+def _is_harbor_item(eval_item: types.EvaluationItem) -> bool:
+    """Returns whether an evaluation item is the result of a Harbor task."""
+    response = eval_item.evaluation_response
+    return eval_item.harbor_task is not None or (
+        response is not None and response.harbor_task is not None
+    )
+
+
+def _get_result_metric_name(metric: Optional[str]) -> Optional[str]:
+    """Returns the name that the evaluation result shows for a Harbor metric."""
+    if not _is_harbor_metric(metric):
+        return metric
+    return (
+        _evals_constant.HARBOR_RESULT_METRIC
+        + metric[len(_evals_constant.HARBOR_SUMMARY_METRIC) :]
+    )
+
+
+def _get_harbor_rewards(
+    eval_items: list[types.EvaluationItem],
+    candidates: Iterable[str],
+) -> dict[str, list[dict[str, float]]]:
+    """Returns the Harbor rewards of each task, by candidate.
+
+    Each reward dict maps a reward name to its score. A task with no reward,
+    for example a failed task or a task with no Harbor result for the
+    candidate, has an empty dict, as in the Harbor mean and
+    `harbor_failed_items`.
+    """
+    rewards_by_candidate: dict[str, list[dict[str, float]]] = {
+        candidate: [] for candidate in candidates
+    }
+    for eval_item in eval_items:
+        if not eval_item or not _is_harbor_item(eval_item):
+            continue
+        response = eval_item.evaluation_response
+        item_rewards: dict[str, dict[str, float]] = {
+            candidate: {} for candidate in rewards_by_candidate
+        }
+        for result in (response.candidate_results if response else None) or []:
+            candidate = result.candidate or ""
+            if candidate not in item_rewards or not _is_harbor_metric(result.metric):
+                continue
+            if result.metric != _evals_constant.HARBOR_SUMMARY_METRIC and _is_number(
+                result.score
+            ):
+                item_rewards[candidate][result.metric.split("/", 1)[1]] = result.score
+        for candidate, reward in item_rewards.items():
+            rewards_by_candidate[candidate].append(reward)
+    return rewards_by_candidate
+
+
+def _population_stdev(values: list[float]) -> Optional[float]:
+    return statistics.pstdev(values) if values else None
+
+
+def _get_harbor_aggregated_metrics(
+    dataset_metric: Any,
+    failed_items: Any,
+    rewards: list[dict[str, float]],
+) -> list[types.AggregatedMetricResult]:
+    """Converts the Harbor summary metrics of one candidate.
+
+    Harbor computes the dataset metric. With one reward name, it has one key
+    that names the metric type, for example {"mean": 0.5}. With several reward
+    names, it has one key for each reward name. A "mean" key gives the
+    "harbor_result" metric. Other keys give "harbor_result/<key>" metrics, and
+    `mean_score` holds the value as Harbor computed it.
+
+    `stdev_score` is the population standard deviation of the task rewards, the
+    same as the STANDARD_DEVIATION of other metrics. Like the Harbor mean, it
+    uses 0 for a task with no reward.
+
+    Args:
+      dataset_metric: The "<candidate>/harbor" summary metric value.
+      failed_items: The "<candidate>/harbor_failed_items" summary metric value.
+      rewards: The reward dict of each task of the candidate.
+
+    Returns:
+      The aggregated metric results, sorted by metric name.
+    """
+    num_cases_error = int(failed_items) if _is_number(failed_items) else None
+    values = (
+        {key: value for key, value in dataset_metric.items() if _is_number(value)}
+        if isinstance(dataset_metric, dict)
+        else {}
+    )
+    if not values:
+        return [
+            types.AggregatedMetricResult(
+                metric_name=_evals_constant.HARBOR_RESULT_METRIC,
+                num_cases_error=num_cases_error,
+            )
+        ]
+    if list(values) == ["mean"]:
+        return [
+            types.AggregatedMetricResult(
+                metric_name=_evals_constant.HARBOR_RESULT_METRIC,
+                mean_score=values["mean"],
+                stdev_score=_population_stdev(
+                    [next(iter(reward.values()), 0) for reward in rewards]
+                ),
+                num_cases_error=num_cases_error,
+            )
+        ]
+    return [
+        types.AggregatedMetricResult(
+            metric_name=f"{_evals_constant.HARBOR_RESULT_METRIC}/{key}",
+            mean_score=value,
+            stdev_score=_population_stdev([reward.get(key, 0) for reward in rewards]),
+            num_cases_error=num_cases_error,
+        )
+        for key, value in sorted(values.items())
+    ]
+
+
 def _get_aggregated_metrics(
     results: types.EvaluationRunResults,
+    eval_items: Optional[list[types.EvaluationItem]] = None,
 ) -> list[types.AggregatedMetricResult]:
-    """Retrieves an EvaluationResult from the resource name."""
+    """Converts the summary metrics of an evaluation run.
+
+    The Harbor metrics of each candidate come first, sorted by candidate. The
+    other metrics follow, sorted by metric name. `eval_items` gives the task
+    rewards for the standard deviation of the Harbor metrics.
+    """
     if (
         not results
         or not results.summary_metrics
@@ -3982,8 +4116,16 @@ def _get_aggregated_metrics(
     ):
         return []
 
+    harbor_metrics: dict[str, dict[str, Any]] = {}
     aggregated_metrics_dict: dict[str, dict[str, Any]] = {}
     for name, value in results.summary_metrics.metrics.items():
+        candidate, _, key = name.rpartition("/")
+        if key in (
+            _evals_constant.HARBOR_SUMMARY_METRIC,
+            _evals_constant.HARBOR_FAILED_ITEMS_SUMMARY_METRIC,
+        ):
+            harbor_metrics.setdefault(candidate, {})[key] = value
+            continue
         result = name.rsplit("/", 1)
         full_metric_name = result[0]
         aggregated_metric_name = result[1]
@@ -3999,7 +4141,19 @@ def _get_aggregated_metrics(
         key=lambda item: (item[1]["sub_metric_name"], item[0]),
     )
 
-    return [
+    harbor_rewards = _get_harbor_rewards(eval_items or [], harbor_metrics)
+    harbor_results: list[types.AggregatedMetricResult] = []
+    for candidate in sorted(harbor_metrics):
+        harbor_results.extend(
+            _get_harbor_aggregated_metrics(
+                harbor_metrics[candidate].get(_evals_constant.HARBOR_SUMMARY_METRIC),
+                harbor_metrics[candidate].get(
+                    _evals_constant.HARBOR_FAILED_ITEMS_SUMMARY_METRIC
+                ),
+                harbor_rewards.get(candidate, []),
+            )
+        )
+    return harbor_results + [
         types.AggregatedMetricResult(
             metric_name=name.split("/")[-1],
             mean_score=values.get("AVERAGE"),
@@ -4019,13 +4173,22 @@ def _get_eval_case_result_from_eval_item(
         eval_item.evaluation_response
         and eval_item.evaluation_response.candidate_results
     ):
+        is_harbor_item = _is_harbor_item(eval_item)
         for candidate_result in eval_item.evaluation_response.candidate_results:
-            metric_results[candidate_result.metric] = types.EvalCaseMetricResult(
-                metric_name=candidate_result.metric,
+            # The item error is generic when a candidate has its own error, for
+            # example a Harbor verifier failure.
+            error = candidate_result.error or eval_item.error
+            metric_name = (
+                _get_result_metric_name(candidate_result.metric)
+                if is_harbor_item
+                else candidate_result.metric
+            )
+            metric_results[metric_name] = types.EvalCaseMetricResult(
+                metric_name=metric_name,
                 score=candidate_result.score,
                 explanation=candidate_result.explanation,
                 rubric_verdicts=candidate_result.rubric_verdicts,
-                error_message=(eval_item.error.message if eval_item.error else None),
+                error_message=error.message if error else None,
             )
     return types.EvalCaseResult(
         eval_case_index=index,
@@ -4214,7 +4377,7 @@ def _get_eval_result_from_eval_items(
     Returns:
       An EvaluationResult object.
     """
-    aggregated_metrics = _get_aggregated_metrics(results)
+    aggregated_metrics = _get_aggregated_metrics(results, eval_items)
     eval_case_results, eval_dfs = _get_eval_cases_eval_dfs_from_eval_items(eval_items)
     candidate_names = [eval_df.candidate_name for eval_df in eval_dfs]
     eval_result = types.EvaluationResult(

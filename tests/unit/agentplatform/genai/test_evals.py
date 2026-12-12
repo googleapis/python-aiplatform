@@ -15339,6 +15339,32 @@ class TestGetEvaluationItem:
         assert result.request.candidate_responses[0].error == expected_error
 
 
+_HARBOR_TASK = {"dataset": "swe-tasks", "task": "task-1"}
+
+
+def _harbor_item_result(
+    scores: dict[str, dict[str, float | None]],
+    *,
+    harbor_task: dict[str, str] | None = _HARBOR_TASK,
+) -> dict[str, Any]:
+    """Returns an evaluation item result with Harbor metric scores by candidate.
+
+    A None score gives a candidate result with no score, as for a failed task.
+    Without `harbor_task`, the result is not the result of a Harbor task.
+    """
+    return ({} if harbor_task is None else {"harborTask": harbor_task}) | {
+        "candidateResults": [
+            {"candidate": candidate, "metric": metric}
+            | ({} if score is None else {"score": score})
+            for candidate, metric_scores in scores.items()
+            for metric, score in metric_scores.items()
+        ],
+        "request": {
+            "candidateResponses": [{"candidate": candidate} for candidate in scores]
+        },
+    }
+
+
 class TestGetEvaluationRun:
 
     def setup_method(self, method):
@@ -15476,6 +15502,406 @@ class TestGetEvaluationRun:
                 )
             )
         }
+
+    def _run_response(self, metrics: dict[str, Any]) -> mock.MagicMock:
+        return mock.MagicMock(
+            body=json.dumps(
+                {
+                    "name": "projects/123/locations/us-central1/evaluationRuns/456",
+                    "evaluationResults": {
+                        "evaluationSet": (
+                            "projects/123/locations/us-central1/evaluationSets/789"
+                        ),
+                        "summaryMetrics": {"metrics": metrics},
+                    },
+                }
+            )
+        )
+
+    def _get_evaluation_result(self) -> agentplatform_genai_types.EvaluationResult:
+        evals_module = evals.Evals(api_client_=self.mock_api_client)
+        evaluation_run = evals_module.get_evaluation_run(
+            name="projects/123/locations/us-central1/evaluationRuns/456",
+            include_evaluation_items=True,
+        )
+        return evaluation_run.evaluation_item_results
+
+    def _get_summary_metrics(
+        self, metrics: dict[str, Any]
+    ) -> list[agentplatform_genai_types.AggregatedMetricResult]:
+        """Returns the summary metrics of a run whose evaluation set is empty."""
+        self.mock_api_client.request.side_effect = [
+            self._run_response(metrics),
+            mock.MagicMock(
+                body=json.dumps(
+                    {"name": "projects/123/locations/us-central1/evaluationSets/789"}
+                )
+            ),
+        ]
+        return self._get_evaluation_result().summary_metrics
+
+    def _get_case_metric_results(
+        self, item_result: dict[str, Any], **item_fields: Any
+    ) -> dict[str, agentplatform_genai_types.EvalCaseMetricResult]:
+        """Returns the metric results of a run with one result item in GCS."""
+        item_name = "projects/123/locations/us-central1/evaluationItems/1"
+        self.mock_api_client.request.side_effect = [
+            self._run_response({}),
+            mock.MagicMock(
+                body=json.dumps(
+                    {
+                        "name": "projects/123/locations/us-central1/evaluationSets/789",
+                        "evaluationItems": [item_name],
+                    }
+                )
+            ),
+            mock.MagicMock(
+                body=json.dumps(
+                    {
+                        "name": item_name,
+                        "evaluationItemType": "RESULT",
+                        "gcsUri": "gs://bucket/results/result_1.json",
+                        **item_fields,
+                    }
+                )
+            ),
+        ]
+        with mock.patch.object(_evals_common, "_gcs_utils") as mock_gcs_utils:
+            mock_gcs_utils.GcsUtils.return_value.read_file_contents.return_value = (
+                json.dumps(item_result)
+            )
+            evaluation_result = self._get_evaluation_result()
+        case_result = evaluation_result.eval_case_results[0]
+        return case_result.response_candidate_results[0].metric_results
+
+    def test_get_evaluation_run_shows_harbor_mean_as_harbor_result_metric(self):
+        summary_metrics = self._get_summary_metrics(
+            {
+                "coding-agent/harbor": {"mean": 0.5},
+                "coding-agent/harbor_failed_items": 1,
+            }
+        )
+
+        assert summary_metrics == [
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name="harbor_result", mean_score=0.5, num_cases_error=1
+            )
+        ]
+
+    def test_get_evaluation_run_lists_harbor_metric_before_other_metrics(self):
+        summary_metrics = self._get_summary_metrics(
+            {
+                "coding-agent/general_quality_v1/AVERAGE": 0.75,
+                "coding-agent/general_quality_v1/STANDARD_DEVIATION": 0.25,
+                "coding-agent/general_quality_v1/MAXIMUM": 1.0,
+                "coding-agent/harbor": {"mean": 0.5},
+                "coding-agent/harbor_failed_items": 0,
+            }
+        )
+
+        assert summary_metrics == [
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name="harbor_result", mean_score=0.5, num_cases_error=0
+            ),
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name="general_quality_v1", mean_score=0.75, stdev_score=0.25
+            ),
+        ]
+
+    def test_get_evaluation_run_shows_each_harbor_reward_name(self):
+        summary_metrics = self._get_summary_metrics(
+            {
+                "coding-agent/harbor": {"reward": 0.5, "correctness": 0.25},
+                "coding-agent/harbor_failed_items": 0,
+            }
+        )
+
+        assert summary_metrics == [
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name="harbor_result/correctness",
+                mean_score=0.25,
+                num_cases_error=0,
+            ),
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name="harbor_result/reward", mean_score=0.5, num_cases_error=0
+            ),
+        ]
+
+    def test_get_evaluation_run_shows_harbor_failed_items_without_dataset_metric(
+        self,
+    ):
+        summary_metrics = self._get_summary_metrics(
+            {"coding-agent/harbor_failed_items": 2}
+        )
+
+        assert summary_metrics == [
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name="harbor_result", num_cases_error=2
+            )
+        ]
+
+    def _get_summary_metrics_with_items(
+        self, metrics: dict[str, Any], item_results: list[dict[str, Any]]
+    ) -> list[agentplatform_genai_types.AggregatedMetricResult]:
+        """Returns the summary metrics of a run with result items in GCS."""
+        item_names = [
+            f"projects/123/locations/us-central1/evaluationItems/{i}"
+            for i in range(len(item_results))
+        ]
+        self.mock_api_client.request.side_effect = [
+            self._run_response(metrics),
+            mock.MagicMock(
+                body=json.dumps(
+                    {
+                        "name": "projects/123/locations/us-central1/evaluationSets/789",
+                        "evaluationItems": item_names,
+                    }
+                )
+            ),
+        ] + [
+            mock.MagicMock(
+                body=json.dumps(
+                    {
+                        "name": item_name,
+                        "evaluationItemType": "RESULT",
+                        "gcsUri": f"gs://bucket/results/result_{i}.json",
+                    }
+                )
+            )
+            for i, item_name in enumerate(item_names)
+        ]
+        with mock.patch.object(_evals_common, "_gcs_utils") as mock_gcs_utils:
+            mock_gcs_utils.GcsUtils.return_value.read_file_contents.side_effect = [
+                json.dumps(item_result) for item_result in item_results
+            ]
+            return self._get_evaluation_result().summary_metrics
+
+    def test_get_evaluation_run_shows_harbor_reward_standard_deviation(self):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": {"mean": 0.5},
+                "coding-agent/harbor_failed_items": 0,
+            },
+            [
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+                _harbor_item_result({"coding-agent": {"harbor/reward": 0.0}}),
+            ],
+        )
+
+        assert summary_metrics == [
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name="harbor_result",
+                mean_score=0.5,
+                stdev_score=0.5,
+                num_cases_error=0,
+            )
+        ]
+
+    def test_get_evaluation_run_uses_zero_reward_of_failed_task_in_stdev(self):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": {"mean": 0.5},
+                "coding-agent/harbor_failed_items": 1,
+            },
+            [
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+                _harbor_item_result({"coding-agent": {"harbor": None}}),
+                _harbor_item_result({"coding-agent": {"harbor": None}}),
+            ],
+        )
+
+        assert summary_metrics[0].stdev_score == 0.5
+
+    def test_get_evaluation_run_uses_zero_reward_of_harbor_item_without_result(self):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": {"mean": 0.5},
+                "coding-agent/harbor_failed_items": 1,
+            },
+            [
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+                _harbor_item_result({}),
+            ],
+        )
+
+        assert summary_metrics[0].stdev_score == 0.5
+
+    def test_get_evaluation_run_uses_zero_reward_of_candidate_without_result(self):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "agent-a/harbor": {"mean": 1.0},
+                "agent-a/harbor_failed_items": 0,
+                "agent-b/harbor": {"mean": 0.5},
+                "agent-b/harbor_failed_items": 1,
+            },
+            [
+                _harbor_item_result(
+                    {
+                        "agent-a": {"harbor/reward": 1.0},
+                        "agent-b": {"harbor/reward": 1.0},
+                    }
+                ),
+                _harbor_item_result({"agent-a": {"harbor/reward": 1.0}}),
+            ],
+        )
+
+        assert [
+            (metric.metric_name, metric.mean_score, metric.stdev_score)
+            for metric in summary_metrics
+        ] == [("harbor_result", 1.0, 0.0), ("harbor_result", 0.5, 0.5)]
+
+    def test_get_evaluation_run_shows_standard_deviation_of_each_reward_name(self):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": {"correctness": 0.5, "reward": 1.0},
+                "coding-agent/harbor_failed_items": 0,
+            },
+            [
+                _harbor_item_result(
+                    {"coding-agent": {"harbor/correctness": 1.0, "harbor/reward": 1.0}}
+                ),
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+            ],
+        )
+
+        assert [
+            (metric.metric_name, metric.stdev_score) for metric in summary_metrics
+        ] == [("harbor_result/correctness", 0.5), ("harbor_result/reward", 0.0)]
+
+    def test_get_evaluation_run_shows_harbor_stdev_of_each_candidate(self):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "agent-a/harbor": {"mean": 1.0},
+                "agent-a/harbor_failed_items": 0,
+                "agent-b/harbor": {"mean": 0.5},
+                "agent-b/harbor_failed_items": 0,
+            },
+            [
+                _harbor_item_result(
+                    {
+                        "agent-a": {"harbor/reward": 1.0},
+                        "agent-b": {"harbor/reward": 1.0},
+                    }
+                ),
+                _harbor_item_result(
+                    {
+                        "agent-a": {"harbor/reward": 1.0},
+                        "agent-b": {"harbor/reward": 0.0},
+                    }
+                ),
+            ],
+        )
+
+        assert [
+            (metric.metric_name, metric.mean_score, metric.stdev_score)
+            for metric in summary_metrics
+        ] == [("harbor_result", 1.0, 0.0), ("harbor_result", 0.5, 0.5)]
+
+    def test_get_evaluation_run_shows_harbor_result_metric_of_item(self):
+        metric_results = self._get_case_metric_results(
+            _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}})
+        )
+
+        assert metric_results == {
+            "harbor_result/reward": agentplatform_genai_types.EvalCaseMetricResult(
+                metric_name="harbor_result/reward", score=1.0
+            )
+        }
+
+    def test_get_evaluation_run_shows_harbor_result_metric_of_harbor_task_item(
+        self,
+    ):
+        metric_results = self._get_case_metric_results(
+            _harbor_item_result({"coding-agent": {"harbor": None}}, harbor_task=None),
+            harborTask=_HARBOR_TASK,
+        )
+
+        assert list(metric_results) == ["harbor_result"]
+
+    def test_get_evaluation_run_keeps_harbor_metric_name_of_non_harbor_item(self):
+        metric_results = self._get_case_metric_results(
+            _harbor_item_result(
+                {"candidate-1": {"harbor": 0.7, "harbor/quality": 0.9}},
+                harbor_task=None,
+            )
+        )
+
+        assert metric_results == {
+            "harbor": agentplatform_genai_types.EvalCaseMetricResult(
+                metric_name="harbor", score=0.7
+            ),
+            "harbor/quality": agentplatform_genai_types.EvalCaseMetricResult(
+                metric_name="harbor/quality", score=0.9
+            ),
+        }
+
+    def test_get_evaluation_run_ignores_non_harbor_items_in_harbor_stdev(self):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": {"mean": 1.0},
+                "coding-agent/harbor_failed_items": 0,
+            },
+            [
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+                _harbor_item_result(
+                    {"coding-agent": {"harbor/reward": 0.0}}, harbor_task=None
+                ),
+            ],
+        )
+
+        assert [
+            (metric.metric_name, metric.mean_score, metric.stdev_score)
+            for metric in summary_metrics
+        ] == [("harbor_result", 1.0, 0.0)]
+
+    def test_get_evaluation_run_shows_candidate_error_message(self):
+        verifier_error = {"code": 4, "message": "VerifierTimeoutError: timed out"}
+
+        metric_results = self._get_case_metric_results(
+            {
+                "candidateResults": [
+                    {
+                        "candidate": "coding-agent",
+                        "metric": "harbor",
+                        "error": verifier_error,
+                    }
+                ],
+                "request": {
+                    "candidateResponses": [
+                        {"candidate": "coding-agent", "error": verifier_error}
+                    ]
+                },
+                "harborTask": _HARBOR_TASK,
+            },
+            error={"code": 9, "message": "All candidates have errors."},
+        )
+
+        assert metric_results["harbor_result"].error_message == (
+            "VerifierTimeoutError: timed out"
+        )
+
+    def test_get_evaluation_run_shows_item_error_message_without_candidate_error(
+        self,
+    ):
+        metric_results = self._get_case_metric_results(
+            {
+                "candidateResults": [
+                    {
+                        "candidate": "coding-agent",
+                        "metric": "harbor/reward",
+                        "score": 0.0,
+                    }
+                ],
+                "request": {"candidateResponses": [{"candidate": "coding-agent"}]},
+                "harborTask": _HARBOR_TASK,
+            },
+            error={"code": 13, "message": "Evaluation failed."},
+        )
+
+        assert metric_results["harbor_result/reward"].error_message == (
+            "Evaluation failed."
+        )
 
 
 class TestCreateEvaluationRunHarbor:

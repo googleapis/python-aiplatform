@@ -135,3 +135,13 @@ RETRYABLE_STATUS_CODES = frozenset(
         529,  # Overloaded
     }
 )
+
+# Summary metric keys of a Harbor run, after the "<candidate>/" prefix. The
+# "harbor" value is the Harbor dataset metric object, for example
+# {"mean": 0.5}, and "harbor_failed_items" is the number of failed tasks.
+# Evaluation item results use the "harbor/<reward name>" metrics, or "harbor"
+# for a task with no reward.
+HARBOR_SUMMARY_METRIC = "harbor"
+HARBOR_FAILED_ITEMS_SUMMARY_METRIC = "harbor_failed_items"
+# The name that the evaluation result shows instead of "harbor".
+HARBOR_RESULT_METRIC = "harbor_result"
