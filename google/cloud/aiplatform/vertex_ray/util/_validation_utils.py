@@ -15,15 +15,18 @@
 # limitations under the License.
 #
 
+import ipaddress
+import logging
+import re
+from typing import Optional, Tuple
+import urllib.parse
+
 import google.auth
 import google.auth.transport.requests
-import logging
-import ray
-import re
-from immutabledict import immutabledict
-
 from google.cloud.aiplatform import initializer
 from google.cloud.aiplatform.utils import resource_manager_utils
+from immutabledict import immutabledict
+import ray
 
 SUPPORTED_RAY_VERSIONS = immutabledict(
     {"2.9": "2.9.3", "2.33": "2.33.0", "2.42": "2.42.0", "2.47": "2.47.1"}
@@ -52,6 +55,15 @@ _DEFAULT_REGION = "us"
 _PERSISTENT_RESOURCE_NAME_PATTERN = "projects/{}/locations/{}/persistentResources/{}"
 _VALID_RESOURCE_NAME_REGEX = "[a-z][a-zA-Z0-9._-]{0,127}"
 _DASHBOARD_URI_SUFFIX = "aiplatform-training.googleusercontent.com"
+_TRUSTED_DASHBOARD_DOMAIN_SUFFIXES = (
+    ".aiplatform-training.googleusercontent.com",
+)
+_TRUSTED_CLIENT_ENDPOINT_DOMAIN_SUFFIXES = (
+    ".ray.vertexai.goog",
+    ".staging-ray.vertexai.goog",
+    ".autopush-ray.vertexai.goog",
+)
+_DNS_LABEL_REGEX = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\Z")
 
 
 def valid_resource_name(resource_name):
@@ -154,9 +166,119 @@ def get_versions_from_image_uri(image_uri):
         return None, None
 
 
-def valid_dashboard_address(address):
-    """Check if address is a valid dashboard uri."""
-    return address.endswith(_DASHBOARD_URI_SUFFIX)
+def _is_valid_trusted_host(
+    address: Optional[str],
+    trusted_suffixes: Tuple[str, ...],
+    *,
+    allow_port: bool = False,
+) -> bool:
+    """Check if address is a bare host (or host:port) under trusted suffixes."""
+    if not isinstance(address, str) or not address or not address.isascii():
+        return False
+    if "://" in address:
+        return False
+    if any(
+        ord(ch) <= 0x20 or ord(ch) == 0x7F or ch in ("/", "?", "#", "@", "\\")
+        for ch in address
+    ):
+        return False
+
+    try:
+        parsed = urllib.parse.urlsplit(f"https://{address}")
+        port = parsed.port
+    except ValueError:
+        return False
+
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.path
+        or parsed.query
+        or parsed.fragment
+    ):
+        return False
+
+    if port is not None:
+        if not allow_port or not (1 <= port <= 65535):
+            return False
+        host_part, sep, port_part = parsed.netloc.rpartition(":")
+        if (
+            sep != ":"
+            or not port_part.isdigit()
+            or str(int(port_part)) != port_part
+        ):
+            return False
+    else:
+        if ":" in parsed.netloc:
+            return False
+        host_part = parsed.netloc
+
+    hostname = parsed.hostname
+    if not hostname or hostname != host_part.lower():
+        return False
+    if len(hostname) > 253 or hostname.startswith(".") or hostname.endswith("."):
+        return False
+
+    if not all(_DNS_LABEL_REGEX.match(label) for label in hostname.split(".")):
+        return False
+
+    return any(
+        hostname.endswith(suffix) and len(hostname) > len(suffix)
+        for suffix in trusted_suffixes
+    )
+
+
+def valid_dashboard_address(address: Optional[str]) -> bool:
+    """Check if address is a valid trusted dashboard hostname."""
+    return _is_valid_trusted_host(
+        address, _TRUSTED_DASHBOARD_DOMAIN_SUFFIXES, allow_port=False
+    )
+
+
+def valid_interactive_shell_uri(address: Optional[str]) -> bool:
+    """Check if address is a valid trusted interactive shell hostname."""
+    return _is_valid_trusted_host(
+        address, _TRUSTED_DASHBOARD_DOMAIN_SUFFIXES, allow_port=False
+    )
+
+
+def looks_like_dashboard_address(address: Optional[str]) -> bool:
+    """Check if address appears to be an attempted dashboard URI."""
+    return (
+        isinstance(address, str)
+        and _DASHBOARD_URI_SUFFIX in address.lower()
+        and not address.startswith("projects/")
+    )
+
+
+def valid_client_endpoint(address: Optional[str]) -> bool:
+    """Check if address is a valid trusted Ray client public endpoint."""
+    return _is_valid_trusted_host(
+        address, _TRUSTED_CLIENT_ENDPOINT_DOMAIN_SUFFIXES, allow_port=True
+    )
+
+
+def valid_private_client_endpoint(address: Optional[str]) -> bool:
+    """Check if address is a valid IPv4:port private ingress endpoint."""
+    if not isinstance(address, str) or not address or not address.isascii():
+        return False
+    host_part, sep, port_part = address.rpartition(":")
+    if (
+        sep != ":"
+        or not host_part
+        or not port_part.isdigit()
+        or str(int(port_part)) != port_part
+    ):
+        return False
+    port = int(port_part)
+    if not (1 <= port <= 65535):
+        return False
+    try:
+        ip = ipaddress.IPv4Address(host_part)
+    except ValueError:
+        return False
+    return str(ip) == host_part
 
 
 def get_bearer_token():

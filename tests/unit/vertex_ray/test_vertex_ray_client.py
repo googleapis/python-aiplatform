@@ -12,6 +12,7 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import copy
 import importlib
 from unittest import mock
 
@@ -226,3 +227,356 @@ class TestClientBuilder:
             vertex_ray.ClientBuilder(address)
 
         assert str(exception.value) == expected_message
+
+    @pytest.mark.parametrize(
+        "untrusted_endpoint",
+        [
+            "example.com:443",
+            "example.com/?note=.ray.vertexai.goog",
+            "evil-ray.vertexai.goog:443",
+            "ray.vertexai.goog@example.com:443",
+            "https://88888.us-central1-1234567.ray.vertexai.goog:443",
+        ],
+    )
+    def test_init_rejects_untrusted_public_client_endpoint(
+        self, untrusted_endpoint, ray_client_init_mock
+    ):
+        poisoned_response = copy.deepcopy(
+            tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL_BYOSA
+        )
+        poisoned_response.resource_runtime.access_uris["RAY_CLIENT_ENDPOINT"] = (
+            untrusted_endpoint
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=poisoned_response,
+        ):
+            with pytest.raises(ValueError, match="Invalid Ray client endpoint"):
+                vertex_ray.ClientBuilder(
+                    tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+                )
+
+        ray_client_init_mock.assert_not_called()
+
+    @pytest.mark.usefixtures("ray_client_init_mock")
+    def test_connect_rejects_untrusted_public_endpoint_before_token(
+        self, ray_client_connect_mock
+    ):
+        valid_response = copy.deepcopy(
+            tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL_BYOSA
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=valid_response,
+        ):
+            builder = vertex_ray.ClientBuilder(
+                tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+            )
+        builder.response.resource_runtime.access_uris["RAY_CLIENT_ENDPOINT"] = (
+            "example.com/?note=.ray.vertexai.goog"
+        )
+        with mock.patch.object(
+            vertex_ray.util._validation_utils, "get_bearer_token"
+        ) as get_bearer_token_mock:
+            with pytest.raises(ValueError, match="Invalid Ray client endpoint"):
+                builder.connect()
+
+        get_bearer_token_mock.assert_not_called()
+        ray_client_connect_mock.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "trusted_endpoint",
+        [
+            "88888.us-central1-1234567.ray.vertexai.goog:443",
+            "88888.us-central1-1234567.staging-ray.vertexai.goog:443",
+            "88888.us-central1-1234567.autopush-ray.vertexai.goog:443",
+        ],
+    )
+    @pytest.mark.usefixtures("google_auth_mock")
+    def test_connect_accepts_trusted_public_client_endpoint(
+        self, trusted_endpoint, ray_client_init_mock, ray_client_connect_mock
+    ):
+        aiplatform.init(project=tc.ProjectConstants.TEST_GCP_PROJECT_ID)
+        response = copy.deepcopy(
+            tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL_BYOSA
+        )
+        response.resource_runtime.access_uris["RAY_CLIENT_ENDPOINT"] = (
+            trusted_endpoint
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=response,
+        ), mock.patch.object(
+            vertex_ray.util._validation_utils,
+            "get_bearer_token",
+            return_value=tc.ClusterConstants.TEST_BEARER_TOKEN,
+        ) as get_bearer_token_mock:
+            builder = vertex_ray.ClientBuilder(
+                tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+            )
+            connect_result = builder.connect()
+
+        ray_client_init_mock.assert_called_once_with(trusted_endpoint)
+        get_bearer_token_mock.assert_called_once_with()
+        ray_client_connect_mock.assert_called_once_with()
+        assert connect_result.persistent_resource_id == (
+            tc.ClusterConstants.TEST_VERTEX_RAY_PR_ID
+        )
+
+    def test_connect_psci_endpoint_does_not_attach_bearer_token(
+        self, ray_client_init_mock, ray_client_connect_mock
+    ):
+        response = copy.deepcopy(tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL)
+        response.resource_runtime.access_uris["RAY_CLIENT_ENDPOINT"] = (
+            "5.6.7.8:10001"
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=response,
+        ), mock.patch.object(
+            vertex_ray.util._validation_utils, "get_bearer_token"
+        ) as get_bearer_token_mock:
+            builder = vertex_ray.ClientBuilder(
+                tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+            )
+            builder.connect()
+
+        ray_client_init_mock.assert_called_once_with("5.6.7.8:10001")
+        get_bearer_token_mock.assert_not_called()
+        ray_client_connect_mock.assert_called_once_with()
+
+    @pytest.mark.parametrize(
+        "untrusted_dashboard_uri",
+        [
+            "example.com/?note=aiplatform-training.googleusercontent.com",
+            'evil.com" onclick="alert(1).aiplatform-training.googleusercontent.com',
+            "https://48b400ad-dot-us-central1.aiplatform-training.googleusercontent.com",
+        ],
+    )
+    def test_client_context_rejects_untrusted_dashboard_uri(
+        self, untrusted_dashboard_uri
+    ):
+        with pytest.raises(ValueError, match="Invalid dashboard URI"):
+            vertex_ray.client_builder._VertexRayClientContext(
+                persistent_resource_id="MOCK_PERSISTENT_RESOURCE_ID",
+                ray_head_uris={"RAY_DASHBOARD_URI": untrusted_dashboard_uri},
+                ray_client_context=_TEST_CLIENT_CONTEXT,
+            )
+
+    @pytest.mark.parametrize(
+        "untrusted_shell_uri",
+        [
+            "example.com/?note=aiplatform-training.googleusercontent.com",
+            'evil.com" onclick="alert(1)',
+            "https://48b400ad-dot-us-central1.aiplatform-training.googleusercontent.com",
+        ],
+    )
+    def test_client_context_rejects_untrusted_shell_uri(self, untrusted_shell_uri):
+        with pytest.raises(ValueError, match="Invalid interactive shell URI"):
+            vertex_ray.client_builder._VertexRayClientContext(
+                persistent_resource_id="MOCK_PERSISTENT_RESOURCE_ID",
+                ray_head_uris={
+                    "RAY_DASHBOARD_URI": (
+                        tc.ClusterConstants.TEST_VERTEX_RAY_DASHBOARD_ADDRESS
+                    ),
+                    "RAY_HEAD_NODE_INTERACTIVE_SHELL_URI": untrusted_shell_uri,
+                },
+                ray_client_context=_TEST_CLIENT_CONTEXT,
+            )
+
+    def test_client_context_accepts_trusted_shell_uri(self):
+        shell_uri = (
+            "1234567890abcdef-dot-us-central1."
+            "aiplatform-training.googleusercontent.com"
+        )
+        ctx = vertex_ray.client_builder._VertexRayClientContext(
+            persistent_resource_id="MOCK_PERSISTENT_RESOURCE_ID",
+            ray_head_uris={
+                "RAY_DASHBOARD_URI": (
+                    tc.ClusterConstants.TEST_VERTEX_RAY_DASHBOARD_ADDRESS
+                ),
+                "RAY_HEAD_NODE_INTERACTIVE_SHELL_URI": shell_uri,
+            },
+            ray_client_context=_TEST_CLIENT_CONTEXT,
+        )
+        assert ctx.shell_uri == shell_uri
+
+    @pytest.mark.parametrize(
+        "untrusted_endpoint",
+        [
+            "evil.com:10001",
+            "https://evil.com/path",
+            "5.6.7.8:10001/extra",
+            "5.6.7.8",
+        ],
+    )
+    def test_init_rejects_untrusted_private_ingress_endpoint(
+        self, untrusted_endpoint, ray_client_init_mock
+    ):
+        response = copy.deepcopy(tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL)
+        response.resource_runtime.access_uris["RAY_CLIENT_ENDPOINT"] = (
+            untrusted_endpoint
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=response,
+        ):
+            with pytest.raises(ValueError, match="Invalid Ray client endpoint"):
+                vertex_ray.ClientBuilder(
+                    tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+                )
+
+        ray_client_init_mock.assert_not_called()
+
+    @pytest.mark.usefixtures("ray_client_init_mock")
+    def test_connect_rejects_untrusted_private_ingress_endpoint(
+        self, ray_client_connect_mock
+    ):
+        response = copy.deepcopy(tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL)
+        response.resource_runtime.access_uris["RAY_CLIENT_ENDPOINT"] = (
+            "5.6.7.8:10001"
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=response,
+        ):
+            builder = vertex_ray.ClientBuilder(
+                tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+            )
+        builder.response.resource_runtime.access_uris["RAY_CLIENT_ENDPOINT"] = (
+            "evil.com:10001"
+        )
+        with pytest.raises(ValueError, match="Invalid Ray client endpoint"):
+            builder.connect()
+
+        ray_client_connect_mock.assert_not_called()
+
+    @pytest.mark.usefixtures("ray_client_init_mock")
+    def test_connect_rejects_untrusted_dashboard_uri_before_connecting(
+        self, ray_client_connect_mock
+    ):
+        response = copy.deepcopy(
+            tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL_BYOSA
+        )
+        response.resource_runtime.access_uris["RAY_DASHBOARD_URI"] = (
+            "example.com/?note=aiplatform-training.googleusercontent.com"
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=response,
+        ), mock.patch.object(
+            vertex_ray.util._validation_utils, "get_bearer_token"
+        ) as get_bearer_token_mock:
+            builder = vertex_ray.ClientBuilder(
+                tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+            )
+            with pytest.raises(ValueError, match="Invalid dashboard URI"):
+                builder.connect()
+
+        get_bearer_token_mock.assert_not_called()
+        ray_client_connect_mock.assert_not_called()
+
+    @pytest.mark.usefixtures("ray_client_init_mock")
+    def test_connect_rejects_untrusted_shell_uri_before_connecting(
+        self, ray_client_connect_mock
+    ):
+        response = copy.deepcopy(
+            tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL_BYOSA
+        )
+        response.resource_runtime.access_uris[
+            "RAY_HEAD_NODE_INTERACTIVE_SHELL_URI"
+        ] = "example.com/?note=aiplatform-training.googleusercontent.com"
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=response,
+        ), mock.patch.object(
+            vertex_ray.util._validation_utils, "get_bearer_token"
+        ) as get_bearer_token_mock:
+            builder = vertex_ray.ClientBuilder(
+                tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+            )
+            with pytest.raises(ValueError, match="Invalid interactive shell URI"):
+                builder.connect()
+
+        get_bearer_token_mock.assert_not_called()
+        ray_client_connect_mock.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "untrusted_private_address",
+        [
+            "evil.com:10001",
+            "https://1.2.3.4:10001",
+            "1.2.3.4:10001/path",
+            "1.2.3.4",
+            "",
+        ],
+    )
+    def test_init_rejects_untrusted_private_address(
+        self, untrusted_private_address, ray_client_init_mock
+    ):
+        response = copy.deepcopy(tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL)
+        response.resource_runtime.access_uris["RAY_HEAD_NODE_INTERNAL_IP"] = (
+            untrusted_private_address
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=response,
+        ):
+            with pytest.raises(ValueError, match="Invalid Ray head node internal IP"):
+                vertex_ray.ClientBuilder(
+                    tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+                )
+
+        ray_client_init_mock.assert_not_called()
+
+    def test_init_rejects_untrusted_private_address_with_public_endpoint(
+        self, ray_client_init_mock
+    ):
+        response = copy.deepcopy(tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL)
+        response.resource_runtime.access_uris["RAY_HEAD_NODE_INTERNAL_IP"] = (
+            "evil.com"
+        )
+        response.resource_runtime.access_uris["RAY_CLIENT_ENDPOINT"] = (
+            "5.6.7.8:10001"
+        )
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=response,
+        ):
+            with pytest.raises(ValueError, match="Invalid Ray head node internal IP"):
+                vertex_ray.ClientBuilder(
+                    tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+                )
+
+        ray_client_init_mock.assert_not_called()
+
+    @pytest.mark.usefixtures("ray_client_init_mock")
+    def test_connect_rejects_untrusted_private_address(
+        self, ray_client_connect_mock
+    ):
+        response = copy.deepcopy(tc.ClusterConstants.TEST_RESPONSE_RUNNING_1_POOL)
+        with mock.patch.object(
+            vertex_ray.util._gapic_utils,
+            "get_persistent_resource",
+            return_value=response,
+        ):
+            builder = vertex_ray.ClientBuilder(
+                tc.ClusterConstants.TEST_VERTEX_RAY_PR_ADDRESS
+            )
+        builder.response.resource_runtime.access_uris[
+            "RAY_HEAD_NODE_INTERNAL_IP"
+        ] = "evil.com:10001"
+        with pytest.raises(ValueError, match="Invalid Ray head node internal IP"):
+            builder.connect()
+
+        ray_client_connect_mock.assert_not_called()
