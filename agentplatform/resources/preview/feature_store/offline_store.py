@@ -119,12 +119,17 @@ def _feature_to_data_source(
     fully_qualified_table = bq_uri.removeprefix("bq://")
     assert fully_qualified_table
 
+    quoted_entity_id_columns = ", ".join(
+        impl.quote_bq_identifier(col) for col in entity_id_columns
+    )
+    quoted_gbq_column = impl.quote_bq_identifier(gbq_column)
+    quoted_column_name = impl.quote_bq_identifier(column_name)
     query = (
         f"SELECT\n"
-        f'  {", ".join(entity_id_columns)},\n'
-        f"  {gbq_column} AS {column_name},\n"
-        f"  {timestamp_column}\n"
-        f"FROM {fully_qualified_table}"
+        f"  {quoted_entity_id_columns},\n"
+        f"  {quoted_gbq_column} AS {quoted_column_name},\n"
+        f"  {impl.quote_bq_identifier(timestamp_column)}\n"
+        f"FROM {impl.quote_bq_identifier(fully_qualified_table)}"
     )
 
     return impl.DataSource(

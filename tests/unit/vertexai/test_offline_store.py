@@ -20,6 +20,9 @@ from unittest import mock
 import pytest
 import sys
 from google import auth
+from agentplatform.resources.preview.feature_store import (
+    offline_store as agentplatform_offline_store,
+)
 from vertexai.resources.preview.feature_store import (
     offline_store,
 )
@@ -295,47 +298,47 @@ def expected_sql_for_one_feature(
     bq_column_name: str,
 ):
     return f"""WITH
-  entity_df_without_row_num AS (
+  `entity_df_without_row_num` AS (
     ENTITY DF QUERY Line 1
     ENTITY DF QUERY Line 2
     ENTITY DF QUERY Line 3
   ),
-  entity_df AS (
+  `entity_df` AS (
     SELECT *, ROW_NUMBER() OVER() AS row_num,
-    FROM entity_df_without_row_num
+    FROM `entity_df_without_row_num`
   ),
 
   # Features
-  fake__my_feature AS (
+  `fake__my_feature` AS (
     SELECT
-      customer_id,
-      {bq_column_name} AS {feature_name},
-      feature_timestamp
-    FROM my.table
+      `customer_id`,
+      `{bq_column_name}` AS `{feature_name}`,
+      `feature_timestamp`
+    FROM `my.table`
   ),
 
   # Features with PITL
-  fake__my_feature_pitl AS (
+  `fake__my_feature_pitl` AS (
     SELECT
-      entity_df.row_num,
-      fake__my_feature.my_feature,
-    FROM entity_df
-    LEFT JOIN fake__my_feature
+      `entity_df`.row_num,
+      `fake__my_feature`.`my_feature`,
+    FROM `entity_df`
+    LEFT JOIN `fake__my_feature`
     ON (
-      entity_df.customer_id = fake__my_feature.customer_id AND
-      CAST(fake__my_feature.feature_timestamp AS TIMESTAMP) <= CAST(entity_df.timestamp AS TIMESTAMP)
+      `entity_df`.`customer_id` = `fake__my_feature`.`customer_id` AND
+      CAST(`fake__my_feature`.`feature_timestamp` AS TIMESTAMP) <= CAST(`entity_df`.`timestamp` AS TIMESTAMP)
     )
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY entity_df.row_num ORDER BY fake__my_feature.feature_timestamp DESC) = 1
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY `entity_df`.row_num ORDER BY `fake__my_feature`.`feature_timestamp` DESC) = 1
   )
 
 
 SELECT
-  entity_df.customer_id, entity_df.feature_1,
-  fake__my_feature_pitl.my_feature,
-  entity_df.timestamp
+  `entity_df`.`customer_id`, `entity_df`.`feature_1`,
+  `fake__my_feature_pitl`.`my_feature`,
+  `entity_df`.`timestamp`
 
-FROM entity_df
-JOIN fake__my_feature_pitl USING (row_num)
+FROM `entity_df`
+JOIN `fake__my_feature_pitl` USING (row_num)
 """
 
 
@@ -508,3 +511,90 @@ def test_one_feature_with_explicit_credentials(
     )
 
     assert rsp == "SOME SQL QUERY OUTPUT"
+
+
+@pytest.mark.parametrize(
+    "column_name,expected_quoted_col",
+    [
+        (
+            "col_a, (SELECT 1) AS col_b",
+            "`entity_df`.`col_a, (SELECT 1) AS col_b`",
+        ),
+        (
+            "col`, (SELECT 1) AS `x",
+            r"`entity_df`.`col\`, (SELECT 1) AS \`x`",
+        ),
+        (
+            "col\\`, (SELECT 1)--",
+            r"`entity_df`.`col\\\`, (SELECT 1)--`",
+        ),
+        (
+            "col with space\nline2\x00",
+            r"`entity_df`.`col with space\nline2\x00`",
+        ),
+    ],
+)
+@pytest.mark.parametrize(
+    "module",
+    [offline_store, agentplatform_offline_store],
+    ids=["vertexai", "agentplatform"],
+)
+def test_identifiers_with_special_characters_are_backtick_quoted(
+    column_name,
+    expected_quoted_col,
+    module,
+    mock_session,
+):
+    """Verifies DataFrame and Feature identifiers are backtick-quoted."""
+    entity_df = pd.DataFrame(
+        [
+            CUSTOMER_1_OLD_ENTITY_DF_ENTRY,
+            CUSTOMER_2_OLD_ENTITY_DF_ENTRY,
+        ],
+        columns=ENTITY_DF_COLUMNS,
+    )
+    entity_id_col = "customer id`1"
+    ts_col = "ts) AS TIMESTAMP) OR 1=1 --"
+    fg = create_mock_fg(
+        name="my-fg",
+        entity_id_cols=[entity_id_col],
+        bq_uri="bq://google.com:my-proj.my_ds.my_tbl` UNION SELECT 1",
+    )
+    fg.get_feature = mock.MagicMock(
+        return_value=create_mock_feature(
+            name="my-feature",
+            version_column_name="ver`, (SELECT 1)",
+        )
+    )
+    mock_session.return_value.read_gbq_query.return_value = "SOME SQL QUERY OUTPUT"
+
+    with (
+        mock.patch.object(
+            module._DataFrameToBigQueryDataFramesConverter,
+            "to_bigquery_dataframe",
+            autospec=True,
+            return_value=mock_bdf(
+                non_ts_cols=[entity_id_col, column_name],
+                ts_cols=[ts_col],
+                sql=FAKE_ENTITY_DF_QUERY,
+            ),
+        ),
+        mock.patch.object(module, "FeatureGroup", autospec=True, return_value=fg),
+    ):
+        module.fetch_historical_feature_values(
+            entity_df=entity_df,
+            features=["my-fg.my-feature"],
+        )
+
+    rendered_query = mock_session.return_value.read_gbq_query.call_args.args[0]
+    assert expected_quoted_col in rendered_query
+    assert (
+        r"`entity_df`.`customer id\`1` = `my-fg__my-feature`.`customer id\`1`"
+        in rendered_query
+    )
+    assert (
+        "CAST(`entity_df`.`ts) AS TIMESTAMP) OR 1=1 --` AS TIMESTAMP)" in rendered_query
+    )
+    assert r"`ver\`, (SELECT 1)` AS `my-feature`" in rendered_query
+    assert r"FROM `google.com:my-proj.my_ds.my_tbl\` UNION SELECT 1`" in rendered_query
+    assert "`my-fg__my-feature_pitl` AS (" in rendered_query

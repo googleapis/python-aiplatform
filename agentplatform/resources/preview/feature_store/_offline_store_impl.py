@@ -17,6 +17,29 @@ import textwrap
 from dataclasses import dataclass
 from typing import Optional, List
 
+_BQ_IDENTIFIER_ESCAPE_TABLE = str.maketrans(
+    {
+        "\x00": r"\x00",
+        "\a": r"\a",
+        "\b": r"\b",
+        "\f": r"\f",
+        "\n": r"\n",
+        "\r": r"\r",
+        "\t": r"\t",
+        "\v": r"\v",
+        "\\": r"\\",
+        "?": r"\?",
+        '"': r"\"",
+        "'": r"\'",
+        "`": r"\`",
+    }
+)
+
+
+def quote_bq_identifier(identifier: str) -> str:
+    """Returns a BigQuery backtick-quoted SQL identifier."""
+    return f"`{identifier.translate(_BQ_IDENTIFIER_ESCAPE_TABLE)}`"
+
 
 @dataclass
 class DataSource:
@@ -67,8 +90,9 @@ class DataSource:
 
     @property
     def comma_separated_qualified_data_columns(self):
+        qualifier = quote_bq_identifier(self.qualifying_name)
         return ", ".join(
-            [self.qualifying_name + "." + col for col in self.data_columns]
+            [f"{qualifier}.{quote_bq_identifier(col)}" for col in self.data_columns]
         )
 
     @property
@@ -77,12 +101,18 @@ class DataSource:
         all_columns = self.data_columns.copy()
         if self.entity_id_columns:
             all_columns += self.entity_id_columns
-        return ", ".join([self.qualifying_name + "." + col for col in all_columns])
+        qualifier = quote_bq_identifier(self.qualifying_name)
+        return ", ".join(
+            [f"{qualifier}.{quote_bq_identifier(col)}" for col in all_columns]
+        )
 
     @property
     def qualified_timestamp_column(self) -> str:
-        """Returns name qualified timestamp column e.g. `name.feature_timestamp`."""
-        return f"{self.qualifying_name}.{self.timestamp_column}"
+        """Returns backtick-quoted qualified timestamp column."""
+        return (
+            f"{quote_bq_identifier(self.qualifying_name)}."
+            f"{quote_bq_identifier(self.timestamp_column)}"
+        )
 
 
 def _generate_eid_check(entity_data: DataSource, feature: DataSource):
@@ -91,14 +121,17 @@ def _generate_eid_check(entity_data: DataSource, feature: DataSource):
     f_cols = feature.entity_id_columns
     assert f_cols
 
+    entity_qualifier = quote_bq_identifier(entity_data.qualifying_name)
+    feature_qualifier = quote_bq_identifier(feature.qualifying_name)
     equal_statements = []
     for col in f_cols:
         if col not in e_cols:
             raise ValueError(
                 f"Feature entity ID column '{col}' should be a column in the entity DataFrame."
             )
+        quoted_col = quote_bq_identifier(col)
         equal_statements.append(
-            f"{entity_data.qualifying_name}.{col} = {feature.qualifying_name}.{col}"
+            f"{entity_qualifier}.{quoted_col} = {feature_qualifier}.{quoted_col}"
         )
 
     statement = " AND\n".join(equal_statements)
@@ -109,37 +142,38 @@ def _generate_eid_check(entity_data: DataSource, feature: DataSource):
 # Args:
 #   textwrap: Module
 #   generate_eid_check: function (above)
+#   quote_bq_identifier: function (above)
 #   entity_data: DataSource
 #   feature_data: List[DataSource]
 _PITL_QUERY_TEMPLATE_RAW = """WITH
-  {{ entity_data.qualifying_name }}_without_row_num AS (
+  {{ quote_bq_identifier(entity_data.qualifying_name + '_without_row_num') }} AS (
 {{ textwrap.indent(entity_data.sql, ' ' * 4) }}
   ),
-  {{ entity_data.qualifying_name }} AS (
+  {{ quote_bq_identifier(entity_data.qualifying_name) }} AS (
     SELECT *, ROW_NUMBER() OVER() AS row_num,
-    FROM entity_df_without_row_num
+    FROM {{ quote_bq_identifier(entity_data.qualifying_name + '_without_row_num') }}
   ),
 
   # Features
   {% for feature_data_elem in feature_data %}
-  {{ feature_data_elem.qualifying_name }} AS (
+  {{ quote_bq_identifier(feature_data_elem.qualifying_name) }} AS (
 {{ textwrap.indent(feature_data_elem.sql, ' ' * 4) }}
   ),
   {% endfor %}
 
   # Features with PITL
   {% for feature_data_elem in feature_data %}
-  {{ feature_data_elem.qualifying_name }}_pitl AS (
+  {{ quote_bq_identifier(feature_data_elem.qualifying_name + '_pitl') }} AS (
     SELECT
-      {{ entity_data.qualifying_name }}.row_num,
+      {{ quote_bq_identifier(entity_data.qualifying_name) }}.row_num,
       {{ feature_data_elem.comma_separated_qualified_data_columns }},
-    FROM {{ entity_data.qualifying_name }}
-    LEFT JOIN {{ feature_data_elem.qualifying_name }}
+    FROM {{ quote_bq_identifier(entity_data.qualifying_name) }}
+    LEFT JOIN {{ quote_bq_identifier(feature_data_elem.qualifying_name) }}
     ON (
 {{ textwrap.indent(generate_eid_check(entity_data, feature_data_elem) + ' AND', ' ' * 6) }}
       CAST({{ feature_data_elem.qualified_timestamp_column }} AS TIMESTAMP) <= CAST({{ entity_data.qualified_timestamp_column }} AS TIMESTAMP)
     )
-    QUALIFY ROW_NUMBER() OVER (PARTITION BY {{ entity_data.qualifying_name }}.row_num ORDER BY {{ feature_data_elem.qualified_timestamp_column }} DESC) = 1
+    QUALIFY ROW_NUMBER() OVER (PARTITION BY {{ quote_bq_identifier(entity_data.qualifying_name) }}.row_num ORDER BY {{ feature_data_elem.qualified_timestamp_column }} DESC) = 1
   ){{ ',' if not loop.last else '' }}
   {% endfor %}
 
@@ -152,9 +186,9 @@ SELECT
   {% endfor %}
   {{ entity_data.qualified_timestamp_column }}
 
-FROM {{ entity_data.qualifying_name }}
+FROM {{ quote_bq_identifier(entity_data.qualifying_name) }}
 {% for feature_data_elem in feature_data %}
-JOIN {{ feature_data_elem.qualifying_name }}_pitl USING (row_num)
+JOIN {{ quote_bq_identifier(feature_data_elem.qualifying_name + '_pitl') }} USING (row_num)
 {% endfor %}
 """
 
@@ -183,6 +217,7 @@ def render_pitl_query(entity_data: DataSource, feature_data: List[DataSource]):
     return pitl_query_template().render(
         textwrap=textwrap,
         generate_eid_check=_generate_eid_check,
+        quote_bq_identifier=quote_bq_identifier,
         entity_data=entity_data,
         feature_data=feature_data,
     )
