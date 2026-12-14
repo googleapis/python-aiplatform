@@ -1332,8 +1332,9 @@ class AdkApp:
     def streaming_agent_run_with_events(self, request_json: str):
         """Streams responses from the ADK application.
 
-        When `request_json` includes a `session_id` that is not found in
-        `session_service`, a new fallback session is created and the caller's
+        When `request_json` includes a `session_id` and
+        `session_service.get_session` returns `None` or raises a 400/404
+        `ClientError`, a new fallback session is created and the caller's
         `session_id` is stored in `session.state` under
         `agent_engine:upstream_session_id` (`_UPSTREAM_SESSION_ID_KEY`).
 
@@ -1343,6 +1344,12 @@ class AdkApp:
 
         Yields:
             The stream responses of querying the ADK application.
+
+        Raises:
+            google.genai.errors.ClientError: If `session_service.get_session`
+                fails with a status code other than 400 or 404 (for example,
+                401, 403, or 429), or if saving request artifacts to an
+                existing session fails.
         """
         import json
         from google.genai import types
@@ -1390,15 +1397,19 @@ class AdkApp:
                         user_id=request.user_id,
                         session_id=request.session_id,
                     )
-                    if session:
-                        await self._save_artifacts(
-                            session_id=request.session_id,
-                            artifact_service=artifact_service,
-                            request=request,
-                        )
-                except ClientError:
-                    pass
-                if not session:
+                except ClientError as e:
+                    # Only fall back when the upstream session ID is invalid or
+                    # not found; propagate auth, permission, throttling, and
+                    # other client errors directly.
+                    if e.code not in (400, 404):
+                        raise
+                if session:
+                    await self._save_artifacts(
+                        session_id=request.session_id,
+                        artifact_service=artifact_service,
+                        request=request,
+                    )
+                else:
                     #  Fall back to create session if the session is not found.
                     #  Specifying session_id on creation is not supported,
                     #  so session id will be regenerated.

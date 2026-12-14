@@ -1056,6 +1056,232 @@ class TestAdkApp:
         assert "agent_engine:upstream_session_id" not in session.state
         assert not session.state
 
+    @pytest.mark.parametrize(
+        "status_code,status_name",
+        [
+            (401, "UNAUTHENTICATED"),
+            (403, "PERMISSION_DENIED"),
+            (429, "RESOURCE_EXHAUSTED"),
+        ],
+    )
+    def test_streaming_agent_run_with_events_reraises_non_fallback_client_error(
+        self,
+        status_code: int,
+        status_name: str,
+    ):
+        """Re-raises 401/403/429 ClientError from get_session without fallback."""
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL)
+        )
+        app.set_up()
+
+        error = genai_errors.ClientError(
+            status_code,
+            {
+                "error": {
+                    "code": status_code,
+                    "message": "Session request rejected.",
+                    "status": status_name,
+                }
+            },
+        )
+        session_service = app._tmpl_attrs[  # pylint: disable=protected-access
+            "session_service"
+        ]
+        session_service.get_session = mock.AsyncMock(side_effect=error)
+        create_session_spy = mock.AsyncMock(
+            wraps=session_service.create_session
+        )
+        session_service.create_session = create_session_spy
+
+        mock_runner = _MockRunner()
+        run_spy = mock.MagicMock(wraps=mock_runner.run)
+        mock_runner.run = run_spy
+        app._tmpl_attrs["runner"] = (  # pylint: disable=protected-access
+            mock_runner
+        )
+
+        request_json = json.dumps(
+            {
+                "user_id": _TEST_USER_ID,
+                "session_id": "test_session_id",
+                "message": {
+                    "parts": [
+                        {"text": "What is the exchange rate from USD to SEK?"}
+                    ],
+                    "role": "user",
+                },
+            }
+        )
+
+        with pytest.raises(genai_errors.ClientError) as exc_info:
+            list(
+                app.streaming_agent_run_with_events(request_json=request_json)
+            )
+        assert exc_info.value is error
+        create_session_spy.assert_not_called()
+        run_spy.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "status_code,status_name",
+        [
+            (400, "INVALID_ARGUMENT"),
+            (404, "NOT_FOUND"),
+        ],
+    )
+    def test_streaming_agent_run_with_events_fallback_on_400_and_404_client_error(
+        self,
+        status_code: int,
+        status_name: str,
+    ):
+        """Falls back to creating a new session on 400/404 ClientError."""
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL)
+        )
+        app.set_up()
+
+        error = genai_errors.ClientError(
+            status_code,
+            {
+                "error": {
+                    "code": status_code,
+                    "message": "Session not found or invalid.",
+                    "status": status_name,
+                }
+            },
+        )
+        session_service = app._tmpl_attrs[  # pylint: disable=protected-access
+            "session_service"
+        ]
+        session_service.get_session = mock.AsyncMock(side_effect=error)
+        create_session_spy = mock.AsyncMock(
+            wraps=session_service.create_session
+        )
+        session_service.create_session = create_session_spy
+
+        mock_runner = _MockRunner()
+        run_spy = mock.MagicMock(wraps=mock_runner.run)
+        mock_runner.run = run_spy
+        app._tmpl_attrs["runner"] = (  # pylint: disable=protected-access
+            mock_runner
+        )
+
+        request_json = json.dumps(
+            {
+                "user_id": _TEST_USER_ID,
+                "session_id": "ge_originating_session_123",
+                "message": {
+                    "parts": [
+                        {"text": "What is the exchange rate from USD to SEK?"}
+                    ],
+                    "role": "user",
+                },
+            }
+        )
+
+        events = list(
+            app.streaming_agent_run_with_events(request_json=request_json)
+        )
+
+        assert len(events) == 1
+        create_session_spy.assert_called_once()
+        assert create_session_spy.call_args.kwargs.get("state") == {
+            "agent_engine:upstream_session_id": "ge_originating_session_123"
+        }
+        run_spy.assert_called_once()
+
+    @pytest.mark.parametrize(
+        "status_code,status_name",
+        [
+            (400, "INVALID_ARGUMENT"),
+            (403, "PERMISSION_DENIED"),
+            (404, "NOT_FOUND"),
+        ],
+    )
+    def test_streaming_agent_run_with_events_reraises_save_artifacts_client_error(
+        self,
+        status_code: int,
+        status_name: str,
+    ):
+        """Propagates ClientError from _save_artifacts on an existing session."""
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL)
+        )
+        app.set_up()
+
+        app.create_session(
+            user_id=_TEST_USER_ID,
+            session_id="test_session_id",
+        )
+
+        error = genai_errors.ClientError(
+            status_code,
+            {
+                "error": {
+                    "code": status_code,
+                    "message": "Artifact save failed.",
+                    "status": status_name,
+                }
+            },
+        )
+        artifact_service_mock = mock.Mock()
+        artifact_service_mock.save_artifact = mock.AsyncMock(side_effect=error)
+        app._tmpl_attrs[  # pylint: disable=protected-access
+            "artifact_service"
+        ] = artifact_service_mock
+
+        session_service = app._tmpl_attrs[  # pylint: disable=protected-access
+            "session_service"
+        ]
+        create_session_spy = mock.AsyncMock(
+            wraps=session_service.create_session
+        )
+        session_service.create_session = create_session_spy
+
+        mock_runner = _MockRunner()
+        run_spy = mock.MagicMock(wraps=mock_runner.run)
+        mock_runner.run = run_spy
+        app._tmpl_attrs["runner"] = (  # pylint: disable=protected-access
+            mock_runner
+        )
+
+        request_json = json.dumps(
+            {
+                "artifacts": [
+                    {
+                        "file_name": "test_file_name",
+                        "versions": [
+                            {
+                                "version": "v1",
+                                "data": {
+                                    "inline_data": {
+                                        "data": "djFkYXRh",
+                                        "mime_type": "text/plain",
+                                    }
+                                },
+                            }
+                        ],
+                    }
+                ],
+                "user_id": _TEST_USER_ID,
+                "session_id": "test_session_id",
+                "message": {
+                    "parts": [
+                        {"text": "What is the exchange rate from USD to SEK?"}
+                    ],
+                    "role": "user",
+                },
+            }
+        )
+
+        with pytest.raises(genai_errors.ClientError) as exc_info:
+            list(
+                app.streaming_agent_run_with_events(request_json=request_json)
+            )
+        assert exc_info.value is error
+        create_session_spy.assert_not_called()
+        run_spy.assert_not_called()
+
     @pytest.mark.asyncio
     @mock.patch.dict(
         os.environ,
