@@ -7608,6 +7608,35 @@ class TestBuildEvaluationInstance:
         assert instance.interactions_data_source == source
         assert instance.agent_data is None
 
+    def test_compute_metrics_runs_interaction_only_case(self):
+        eval_case = agentplatform_genai_types.EvalCase(
+            interactions_data_source=agentplatform_genai_types.InteractionsDataSource(
+                interaction="projects/p/locations/l/interactions/i"
+            )
+        )
+        run_config = _evals_metric_handlers.EvaluationRunConfig(
+            evals_module=evals.Evals(api_client_=mock.MagicMock()),
+            dataset=agentplatform_genai_types.EvaluationDataset(eval_cases=[eval_case]),
+            metrics=[
+                agentplatform_genai_types.Metric(
+                    name="registered_metric",
+                    metric_resource_name="projects/p/locations/l/evaluationMetrics/m",
+                )
+            ],
+            num_response_candidates=1,
+        )
+
+        with mock.patch.object(
+            _evals_metric_handlers.RegisteredMetricHandler,
+            "get_metric_result",
+            return_value=agentplatform_genai_types.EvalCaseMetricResult(
+                metric_name="registered_metric", score=1.0
+            ),
+        ) as mock_get_metric_result:
+            _evals_metric_handlers.compute_metrics_and_aggregate(run_config)
+
+        mock_get_metric_result.assert_called_once_with(eval_case, 0)
+
     def test_build_evaluation_instance_various_field_types(self):
         metric = agentplatform_genai_types.LLMMetric(
             name="test_various_fields",
@@ -13550,6 +13579,7 @@ class TestResolveInteractionsForDisplay:
 
         # Verify the interaction and agent were fetched.
         assert mock_api_client.request.call_count == 2
+
         mock_api_client.request.assert_any_call("get", "interactions/test-id", {}, None)
         mock_api_client.request.assert_any_call(
             "get",
@@ -13557,6 +13587,35 @@ class TestResolveInteractionsForDisplay:
             {},
             None,
         )
+
+    def test_resolves_interaction_without_agent_skips_agent_fetch(self):
+        case = agentplatform_genai_types.EvalCase(
+            interactions_data_source=agentplatform_genai_types.InteractionsDataSource(
+                interaction="projects/p/locations/l/interactions/test-id"
+            )
+        )
+        dataset = agentplatform_genai_types.EvaluationDataset(eval_cases=[case])
+        mock_api_client = mock.MagicMock()
+        mock_api_client.request.return_value = self._make_api_response(
+            {
+                "status": "completed",
+                "steps": [
+                    {
+                        "type": "model_output",
+                        "content": [{"type": "text", "text": "4"}],
+                    }
+                ],
+            }
+        )
+
+        result = _evals_common._resolve_interactions_for_display(
+            mock_api_client, [dataset]
+        )
+
+        resolved_case = result[0].eval_cases[0]
+        assert list(resolved_case.agent_data.agents) == ["agent"]
+        mock_api_client.request.assert_called_once()
+        assert "interactions/" in mock_api_client.request.call_args[0][1]
 
     def test_agents_map_populated_with_full_config(self):
         """The agents dict includes instruction and tools from the Agent API."""

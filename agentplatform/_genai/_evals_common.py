@@ -1950,7 +1950,13 @@ def _resolve_interactions_to_eval_cases(
         # the System Topology section.
         gemini_cfg = ids.gemini_agent_config
         agent_name = gemini_cfg.gemini_agent if gemini_cfg else None
-        agent_config = _fetch_agent_config_dict(api_client, agent_name or "")
+        # Without a named agent there is nothing to fetch; requesting
+        # `agents/agent` only returns a 403.
+        agent_config = (
+            _fetch_agent_config_dict(api_client, agent_name)
+            if agent_name
+            else types.evals.AgentConfig(agent_id="agent")
+        )
         agent_data.agents = {agent_config.agent_id: agent_config}
 
         # Merge consecutive text events and parts so multi-paragraph

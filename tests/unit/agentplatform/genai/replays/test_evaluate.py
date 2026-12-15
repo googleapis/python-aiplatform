@@ -660,6 +660,118 @@ def test_evaluation_with_interaction_resolution(client):
     assert len(resolved_case.agent_data.agents) > 0
 
 
+_POLICY_TEMPLATE = (
+    "Policy: {policy}\nUser asked: {prompt}\nAgent answered: {response}\n"
+    "Score 1 if the answer follows the policy, else 0. Return JSON "
+    '{{"score": <0 or 1>, "explanation": "<short>"}}.'
+)
+_TRACE_TEMPLATE = (
+    "Agent trace:\n{agent_data}\nScore 1 if the agent answered the user's"
+    ' question correctly, else 0. Return JSON {{"score": <0 or 1>,'
+    ' "explanation": "<short>"}}.'
+)
+_INTERACTION = (
+    "projects/model-evaluation-dev/locations/global/interactions/"
+    "ChA4MGIyZjg5NzJjNzk5ODdkEAgaAjkxKgRtYWlu"
+)
+
+
+def _assert_scored(evaluation_result, metric_name):
+    metric_result = (
+        evaluation_result.eval_case_results[0]
+        .response_candidate_results[0]
+        .metric_results[metric_name]
+    )
+    assert metric_result.error_message is None
+    assert metric_result.score is not None
+
+
+def test_registered_metric_extra_column(client):
+    """Tests a registered metric receives a custom dataset column."""
+    client._api_client._http_options.api_version = "v1beta1"
+    metric_resource_name = client.evals.create_evaluation_metric(
+        metric=types.LLMMetric(name="policy_check", prompt_template=_POLICY_TEMPLATE)
+    )
+    try:
+        evaluation_result = client.evals.evaluate(
+            dataset=types.EvaluationDataset(
+                eval_cases=[
+                    types.EvalCase(
+                        prompt=genai_types.Content(
+                            role="user", parts=[genai_types.Part(text="Say hello.")]
+                        ),
+                        responses=[
+                            types.ResponseCandidate(
+                                response=genai_types.Content(
+                                    role="model",
+                                    parts=[genai_types.Part(text="hello user")],
+                                )
+                            )
+                        ],
+                        policy="MUST_SAY_BANANA",
+                    )
+                ]
+            ),
+            metrics=[
+                types.Metric(
+                    name="policy_check", metric_resource_name=metric_resource_name
+                )
+            ],
+        )
+    finally:
+        client.evals.delete_evaluation_metric(metric_resource_name=metric_resource_name)
+
+    _assert_scored(evaluation_result, "policy_check")
+
+
+def test_registered_metric_interaction(client):
+    """Tests a registered metric grades a case that only has an interaction."""
+    client._api_client._http_options.api_version = "v1beta1"
+    metric_resource_name = client.evals.create_evaluation_metric(
+        metric=types.LLMMetric(name="trace_check", prompt_template=_TRACE_TEMPLATE)
+    )
+    try:
+        evaluation_result = client.evals.evaluate(
+            dataset=types.EvaluationDataset(
+                eval_cases=[
+                    types.EvalCase(
+                        interactions_data_source=types.InteractionsDataSource(
+                            interaction=_INTERACTION
+                        )
+                    )
+                ]
+            ),
+            metrics=[
+                types.Metric(
+                    name="trace_check", metric_resource_name=metric_resource_name
+                )
+            ],
+        )
+    finally:
+        client.evals.delete_evaluation_metric(metric_resource_name=metric_resource_name)
+
+    _assert_scored(evaluation_result, "trace_check")
+
+
+def test_llm_metric_interaction(client):
+    """Tests an inline LLM metric grades a case that only has an interaction."""
+    client._api_client._http_options.api_version = "v1beta1"
+    evaluation_result = client.evals.evaluate(
+        dataset=types.EvaluationDataset(
+            eval_cases=[
+                types.EvalCase(
+                    interactions_data_source=types.InteractionsDataSource(
+                        interaction=_INTERACTION
+                    )
+                )
+            ]
+        ),
+        metrics=[types.LLMMetric(name="trace_check", prompt_template=_TRACE_TEMPLATE)],
+    )
+
+    _assert_scored(evaluation_result, "trace_check")
+
+
 pytestmark = pytest_helper.setup(
     file=__file__,
     globals_for_file=globals(),
