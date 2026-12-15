@@ -1,5 +1,34 @@
 # Changelog
 
+## [2.13.0](https://github.com/googleapis/python-aiplatform/compare/v2.12.0...v2.13.0) (2026-12-15)
+
+
+### Features
+
+* GenAI Client(evals) - Add Harbor run config types to evaluation runs ([b9fe327](https://github.com/googleapis/python-aiplatform/commit/b9fe3278f16b4bf08c83a1d94b447b3dc0611ac6))
+* GenAI Client(evals) - Add Harbor task and error fields to evaluation item results ([4019ef6](https://github.com/googleapis/python-aiplatform/commit/4019ef60f948ffced6ec807decf4ce8ddce19320))
+* GenAI Client(evals) - Default predefined metrics to their latest versions ([dc2ec5e](https://github.com/googleapis/python-aiplatform/commit/dc2ec5ef82899a3978a65b761bf21c30ed389538))
+* GenAI Client(evals) - Import a Harbor dataset in create_evaluation_run ([39cecd9](https://github.com/googleapis/python-aiplatform/commit/39cecd9c24fa90239acdce738b163c8358679932))
+* GenAI Client(evals) - Show Harbor rewards in the results of get_evaluation_run ([981e63e](https://github.com/googleapis/python-aiplatform/commit/981e63eb72d81e537b04d13b69bf06f6e605d277))
+* GenAI Client(evals) - Support Harbor coding agents in create_evaluation_run ([bcdfd1c](https://github.com/googleapis/python-aiplatform/commit/bcdfd1c46b36e503a059b07e46b9d54d5a68bcf1))
+* Send all custom EvalCase fields to metrics in evaluate() ([0e40997](https://github.com/googleapis/python-aiplatform/commit/0e40997339b56a4aef113ce6dc8572ecb8debab3))
+* Update discovery doc ([f100a63](https://github.com/googleapis/python-aiplatform/commit/f100a63cf6bcba05b8d544dd6b21d7fbbf45923d))
+
+
+### Bug Fixes
+
+* Backtick-quote BigQuery identifiers and table references in Feature Store offline_store PITL queries ([ca69c62](https://github.com/googleapis/python-aiplatform/commit/ca69c62f7cf6dc7ee36582d75399f3e9b6f41fb6))
+* GenAI Client(evals) - Accept interactions_data_source for LLM metrics in evaluate() ([fabbfb2](https://github.com/googleapis/python-aiplatform/commit/fabbfb2b9ecd87cd878d6ffc4432b382c30f61d5))
+* GenAI Client(evals) - Send interactions_data_source for registered metrics in evaluate() ([8f44f6d](https://github.com/googleapis/python-aiplatform/commit/8f44f6d6531e4c469bdb278c6cad665c52c7425c))
+* Restrict AdkApp fallback session creation to 400/404 ClientError responses. ([8f67140](https://github.com/googleapis/python-aiplatform/commit/8f67140e6e0fdf44c74169bc891918036593c730))
+* Strictly validate Vertex AI Ray access URIs and gate dashboard address on RUNNING state ([0213111](https://github.com/googleapis/python-aiplatform/commit/0213111b9ea12a6537edda4afa39fb0934101581))
+
+
+### Documentation
+
+* GenAI Client(evals) - generate_loss_clusters runs in the client's location, not only global ([4fc509b](https://github.com/googleapis/python-aiplatform/commit/4fc509be2af59ec6f0c1d249bbcb07082547a4b9))
+* Refresh discovery docstrings and Gemini platform support notes ([bb3da86](https://github.com/googleapis/python-aiplatform/commit/bb3da8640d03eb8fa121c8da21ffde283d5a2c20))
+
 ## [2.12.0](https://github.com/googleapis/python-aiplatform/compare/v2.11.0...v2.12.0) (2026-12-08)
 
 
