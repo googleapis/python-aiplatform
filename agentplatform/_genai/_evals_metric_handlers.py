@@ -662,6 +662,12 @@ def _eval_case_to_agent_data(
     return types.evals.AgentData(agents=agents_map, turns=turns)
 
 
+def _has_interaction(eval_case: types.EvalCase) -> bool:
+    """Whether the case names an interaction for the backend to fetch."""
+    source = getattr(eval_case, "interactions_data_source", None)
+    return bool(source and source.interaction)
+
+
 def _build_other_data(
     eval_case: types.EvalCase, prompt_template: Optional[str] = None
 ) -> Optional[types.MapInstance]:
@@ -781,7 +787,7 @@ class LLMMetricHandler(MetricHandler[types.LLMMetric]):
             response_content = _get_response_from_eval_case(
                 eval_case, response_index, self.metric_name
             )
-            if not response_content:
+            if not response_content and not _has_interaction(eval_case):
                 raise ValueError(
                     f"Response content missing for candidate {response_index}."
                 )
@@ -896,7 +902,11 @@ class StepBasedLLMMetricHandler(LLMMetricHandler):
             response_content = _get_response_from_eval_case(
                 eval_case, response_index, self.metric_name
             )
-            if not response_content and not getattr(eval_case, "agent_data", None):
+            if (
+                not response_content
+                and not getattr(eval_case, "agent_data", None)
+                and not _has_interaction(eval_case)
+            ):
                 raise ValueError(
                     f"Response content missing for candidate {response_index}."
                 )

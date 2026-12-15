@@ -13021,6 +13021,34 @@ class TestStepBasedLLMMetric:
         api_metric = evals._EvaluationRunMetric_to_vertex(resolved[0])
         assert api_metric["metricConfig"]["stepBasedLlmMetricSpec"] is spec
 
+    def test_handler_accepts_interaction_only_case(self):
+        api_client = mock.MagicMock()
+        api_client.vertexai = True
+        api_client.request.return_value.body = json.dumps(
+            {"metricResults": [{"score": 4.0, "explanation": "Good delegation."}]}
+        )
+        eval_case = agentplatform_genai_types.EvalCase(
+            interactions_data_source=agentplatform_genai_types.InteractionsDataSource(
+                interaction="projects/p/locations/global/interactions/i"
+            ),
+            user_goal="Stay under budget",
+        )
+        handler = _evals_metric_handlers.get_handler_for_metric(
+            evals.Evals(api_client_=api_client), self._metric()
+        )
+
+        result = handler.get_metric_result(eval_case, response_index=0)
+
+        assert isinstance(handler, _evals_metric_handlers.StepBasedLLMMetricHandler)
+        assert result.error_message is None
+        assert result.score == 4.0
+        instance = api_client.request.call_args[0][2]["instance"]
+        assert (
+            instance["interactionsDataSource"]["interaction"]
+            == "projects/p/locations/global/interactions/i"
+        )
+        assert "agent_eval_data" not in instance
+
     def test_metric_dict_coerces_to_step_based_handler(self):
         metric = agentplatform_genai_types.Metric.model_validate(
             self._metric().model_dump(exclude_none=True)
@@ -13091,6 +13119,42 @@ class TestEvaluateInstancesInteractionsDataSource:
         data_source = request_body["instance"]["interactionsDataSource"]
         assert data_source["interaction"] == _TEST_INTERACTION
         assert data_source["gemini_agent_config"]["gemini_agent"] == _TEST_GEMINI_AGENT
+
+    def test_llm_metric_accepts_interaction_only_case(self):
+        handler = _evals_metric_handlers.get_handler_for_metric(
+            evals.Evals(api_client_=self.mock_api_client),
+            agentplatform_genai_types.LLMMetric(
+                name="trace_check", prompt_template="Grade: {agent_data}"
+            ),
+        )
+        eval_case = agentplatform_genai_types.EvalCase(
+            interactions_data_source=agentplatform_genai_types.InteractionsDataSource(
+                interaction=_TEST_INTERACTION
+            )
+        )
+
+        result = handler.get_metric_result(eval_case, response_index=0)
+
+        assert "Response content missing" not in (result.error_message or "")
+        instance = self.mock_api_client.request.call_args[0][2]["instance"]
+        assert instance["interactionsDataSource"]["interaction"] == _TEST_INTERACTION
+        assert "agent_eval_data" not in instance
+
+    def test_llm_metric_rejects_empty_interactions_data_source(self):
+        handler = _evals_metric_handlers.get_handler_for_metric(
+            evals.Evals(api_client_=self.mock_api_client),
+            agentplatform_genai_types.LLMMetric(
+                name="trace_check", prompt_template="Grade: {agent_data}"
+            ),
+        )
+        eval_case = agentplatform_genai_types.EvalCase(
+            interactions_data_source=agentplatform_genai_types.InteractionsDataSource()
+        )
+
+        result = handler.get_metric_result(eval_case, response_index=0)
+
+        assert "Response content missing" in result.error_message
+        self.mock_api_client.request.assert_not_called()
 
 
 class TestEvaluateInteractionIdDataset:
