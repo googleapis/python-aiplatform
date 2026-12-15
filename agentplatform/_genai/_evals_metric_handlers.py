@@ -1367,7 +1367,12 @@ class RegisteredMetricHandler(MetricHandler[types.Metric]):
             eval_case, response_index, self.metric_name
         )
 
-        if not response_content and not getattr(eval_case, "agent_data", None):
+        interactions_data_source = getattr(eval_case, "interactions_data_source", None)
+        if (
+            not response_content
+            and not getattr(eval_case, "agent_data", None)
+            and not interactions_data_source
+        ):
             raise ValueError(
                 f"Response content missing for candidate {response_index}."
             )
@@ -1387,7 +1392,14 @@ class RegisteredMetricHandler(MetricHandler[types.Metric]):
             reference=reference_instance_data,
             rubric_groups=eval_case.rubric_groups,
             other_data=_build_other_data(eval_case),
-            agent_data=_eval_case_to_agent_data(eval_case),
+            # The backend builds agent data from the interaction, so agent_data
+            # must not also be sent.
+            agent_data=(
+                None
+                if interactions_data_source is not None
+                else _eval_case_to_agent_data(eval_case)
+            ),
+            interactions_data_source=interactions_data_source,
         )
 
         request_payload = {

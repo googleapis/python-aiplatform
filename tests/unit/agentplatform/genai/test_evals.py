@@ -7581,6 +7581,33 @@ class TestBuildEvaluationInstance:
             "policy": "MUST_SAY_BANANA"
         }
 
+    def test_registered_metric_sends_interactions_data_source(self):
+        metric = agentplatform_genai_types.Metric(
+            name="registered_metric",
+            metric_resource_name="projects/p/locations/l/evaluationMetrics/m",
+        )
+        handler = _evals_metric_handlers.RegisteredMetricHandler(
+            module=self.mock_evals_module, metric=metric
+        )
+        source = agentplatform_genai_types.InteractionsDataSource(
+            interaction="projects/p/locations/l/interactions/i"
+        )
+        eval_case = agentplatform_genai_types.EvalCase(
+            prompt=genai_types.Content(parts=[genai_types.Part(text="p")]),
+            intermediate_events=[
+                agentplatform_genai_types.evals.Event(
+                    content=genai_types.Content(parts=[genai_types.Part(text="e")])
+                )
+            ],
+            agent_info=agentplatform_genai_types.evals.AgentInfo(name="agent"),
+            interactions_data_source=source,
+        )
+        # Without the link these fields would produce agent_data.
+        assert _evals_metric_handlers._eval_case_to_agent_data(eval_case) is not None
+        instance = handler._build_request_payload(eval_case, 0)["instance"]
+        assert instance.interactions_data_source == source
+        assert instance.agent_data is None
+
     def test_build_evaluation_instance_various_field_types(self):
         metric = agentplatform_genai_types.LLMMetric(
             name="test_various_fields",
