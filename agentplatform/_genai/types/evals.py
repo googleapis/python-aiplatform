@@ -70,35 +70,26 @@ class AgentConfig(_common.BaseModel):
 
     agent_id: Optional[str] = Field(
         default=None,
-        description="""Unique identifier of the agent.
-      This ID is used to refer to this agent, e.g., in AgentEvent.author, or in
-      the `sub_agents` field. It must be unique within the `agents` map.""",
+        description="""Required. Unique identifier of the agent. This ID is used to refer to this agent, e.g., in AgentEvent.author, or in the `sub_agents` field. It must be unique within the `agents` map.""",
     )
     agent_type: Optional[str] = Field(
         default=None,
-        description="""The type or class of the agent (e.g., "LlmAgent", "RouterAgent",
-      "ToolUseAgent"). Useful for the autorater to understand the expected
-      behavior of the agent.""",
+        description="""Optional. The type or class of the agent (e.g., "LlmAgent", "RouterAgent", "ToolUseAgent"). Useful for the autorater to understand the expected behavior of the agent.""",
     )
     description: Optional[str] = Field(
         default=None,
-        description="""A high-level description of the agent's role and responsibilities.
-      Critical for evaluating if the agent is routing tasks correctly.""",
+        description="""Optional. A high-level description of the agent's role and responsibilities. Critical for evaluating if the agent is routing tasks correctly.""",
     )
     instruction: Optional[str] = Field(
         default=None,
-        description="""The instructions for the LLM model, guiding the agent's behavior.
-      Can be static or dynamic. Dynamic instructions can contain placeholders
-      like {variable_name} that will be resolved at runtime using the
-      `AgentEvent.state_delta` field.""",
+        description="""Optional. Provides instructions for the LLM model, guiding the agent's behavior. Can be static or dynamic. Dynamic instructions can contain placeholders like {variable_name} that will be resolved at runtime using the `AgentEvent.state_delta` field.""",
     )
     tools: Optional[list[genai_types.Tool]] = Field(
         default=None, description="""The list of tools available to this agent."""
     )
     sub_agents: Optional[list[str]] = Field(
         default=None,
-        description="""The list of valid agent IDs that this agent can delegate to.
-      This defines the directed edges in the multi-agent system graph topology.""",
+        description="""Optional. The list of valid agent IDs that this agent can delegate to. This defines the directed edges in the multi-agent system graph topology.""",
     )
 
     @staticmethod
@@ -198,31 +189,22 @@ class AgentConfigDict(TypedDict, total=False):
     """Represents configuration for an Agent."""
 
     agent_id: Optional[str]
-    """Unique identifier of the agent.
-      This ID is used to refer to this agent, e.g., in AgentEvent.author, or in
-      the `sub_agents` field. It must be unique within the `agents` map."""
+    """Required. Unique identifier of the agent. This ID is used to refer to this agent, e.g., in AgentEvent.author, or in the `sub_agents` field. It must be unique within the `agents` map."""
 
     agent_type: Optional[str]
-    """The type or class of the agent (e.g., "LlmAgent", "RouterAgent",
-      "ToolUseAgent"). Useful for the autorater to understand the expected
-      behavior of the agent."""
+    """Optional. The type or class of the agent (e.g., "LlmAgent", "RouterAgent", "ToolUseAgent"). Useful for the autorater to understand the expected behavior of the agent."""
 
     description: Optional[str]
-    """A high-level description of the agent's role and responsibilities.
-      Critical for evaluating if the agent is routing tasks correctly."""
+    """Optional. A high-level description of the agent's role and responsibilities. Critical for evaluating if the agent is routing tasks correctly."""
 
     instruction: Optional[str]
-    """The instructions for the LLM model, guiding the agent's behavior.
-      Can be static or dynamic. Dynamic instructions can contain placeholders
-      like {variable_name} that will be resolved at runtime using the
-      `AgentEvent.state_delta` field."""
+    """Optional. Provides instructions for the LLM model, guiding the agent's behavior. Can be static or dynamic. Dynamic instructions can contain placeholders like {variable_name} that will be resolved at runtime using the `AgentEvent.state_delta` field."""
 
     tools: Optional[list[genai_types.Tool]]
     """The list of tools available to this agent."""
 
     sub_agents: Optional[list[str]]
-    """The list of valid agent IDs that this agent can delegate to.
-      This defines the directed edges in the multi-agent system graph topology."""
+    """Optional. The list of valid agent IDs that this agent can delegate to. This defines the directed edges in the multi-agent system graph topology."""
 
 
 AgentConfigOrDict = Union[AgentConfig, AgentConfigDict]
@@ -233,19 +215,17 @@ class AgentEvent(_common.BaseModel):
 
     author: Optional[str] = Field(
         default=None,
-        description="""The ID of the agent or entity that generated this event.
-      Use "user" to denote events generated by the end-user.""",
+        description="""Required. The ID of the agent or entity that generated this event. Use "user" to denote events generated by the end-user.""",
     )
     content: Optional[genai_types.Content] = Field(
         default=None, description="""The content of the event."""
     )
     event_time: Optional[datetime.datetime] = Field(
-        default=None, description="""The timestamp when the event occurred."""
+        default=None, description="""Optional. The timestamp when the event occurred."""
     )
     state_delta: Optional[dict[str, Any]] = Field(
         default=None,
-        description="""The change in the session state caused by this event.
-      This is a key-value map of fields that were modified or added by the event.""",
+        description="""Optional. The change in the session state caused by this event. This is a key-value map of fields that were modified or added by the event.""",
     )
     active_tools: Optional[list[genai_types.Tool]] = Field(
         default=None,
@@ -258,18 +238,16 @@ class AgentEventDict(TypedDict, total=False):
     """A single event in the execution trace."""
 
     author: Optional[str]
-    """The ID of the agent or entity that generated this event.
-      Use "user" to denote events generated by the end-user."""
+    """Required. The ID of the agent or entity that generated this event. Use "user" to denote events generated by the end-user."""
 
     content: Optional[genai_types.Content]
     """The content of the event."""
 
     event_time: Optional[datetime.datetime]
-    """The timestamp when the event occurred."""
+    """Optional. The timestamp when the event occurred."""
 
     state_delta: Optional[dict[str, Any]]
-    """The change in the session state caused by this event.
-      This is a key-value map of fields that were modified or added by the event."""
+    """Optional. The change in the session state caused by this event. This is a key-value map of fields that were modified or added by the event."""
 
     active_tools: Optional[list[genai_types.Tool]]
     """The list of tools that were active/available to the agent at the
@@ -284,10 +262,11 @@ class ConversationTurn(_common.BaseModel):
 
     turn_index: Optional[int] = Field(
         default=None,
-        description="""The 0-based index of the turn in the conversation sequence.""",
+        description="""Required. The 0-based index of the turn in the conversation sequence.""",
     )
     turn_id: Optional[str] = Field(
-        default=None, description="""A unique identifier for the turn."""
+        default=None,
+        description="""Optional. A unique identifier for the turn. Useful for referencing specific turns across systems.""",
     )
     events: Optional[list[AgentEvent]] = Field(
         default=None,
@@ -299,10 +278,10 @@ class ConversationTurnDict(TypedDict, total=False):
     """Represents a single turn/invocation in the conversation."""
 
     turn_index: Optional[int]
-    """The 0-based index of the turn in the conversation sequence."""
+    """Required. The 0-based index of the turn in the conversation sequence."""
 
     turn_id: Optional[str]
-    """A unique identifier for the turn."""
+    """Optional. A unique identifier for the turn. Useful for referencing specific turns across systems."""
 
     events: Optional[list[AgentEventDict]]
     """The list of events that occurred during this turn."""
@@ -846,8 +825,7 @@ class RubricContentProperty(_common.BaseModel):
 
     description: Optional[str] = Field(
         default=None,
-        description="""Description of the property being evaluated.
-      Example: "The model's response is grammatically correct." """,
+        description="""Description of the property being evaluated. Example: "The model's response is grammatically correct.".""",
     )
 
 
@@ -855,8 +833,7 @@ class RubricContentPropertyDict(TypedDict, total=False):
     """Defines criteria based on a specific property."""
 
     description: Optional[str]
-    """Description of the property being evaluated.
-      Example: "The model's response is grammatically correct." """
+    """Description of the property being evaluated. Example: "The model's response is grammatically correct."."""
 
 
 RubricContentPropertyOrDict = Union[RubricContentProperty, RubricContentPropertyDict]
