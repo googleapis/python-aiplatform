@@ -3101,7 +3101,8 @@ class Evals(_api_module.BaseModule):
         Available candidate names can be found in
         ``eval_result.metadata.candidate_names``.
 
-        Note: This API is only available in the ``global`` region.
+        Loss analysis runs in the client's location, and its judge stays in
+        that location or its US/EU multi-region.
 
         Args:
             eval_result: The EvaluationResult object returned from
@@ -5302,7 +5303,8 @@ class AsyncEvals(_api_module.BaseModule):
         Available candidate names can be found in
         ``eval_result.metadata.candidate_names``.
 
-        Note: This API is only available in the ``global`` region.
+        Loss analysis runs in the client's location, and its judge stays in
+        that location or its US/EU multi-region.
 
         Args:
             eval_result: The EvaluationResult object returned from
