@@ -216,8 +216,7 @@ _TEST_MLFLOW_CREATE_RUN_TIMESTAMP = int(datetime.datetime.now().timestamp())
 _TEST_MLFLOW_RUN_ID = f"tensorflow-{_TEST_MLFLOW_CREATE_RUN_TIMESTAMP}"
 
 _MOCK_MLFLOW_RUN_INFO = mlflow_entities.RunInfo(
-    run_uuid=_TEST_MLFLOW_RUN_ID,
-    run_id=_TEST_MLFLOW_RUN_ID,
+    _TEST_MLFLOW_RUN_ID,
     experiment_id=_TEST_EXPERIMENT,
     user_id="",
     status=gca_execution.Execution.State.RUNNING,
@@ -228,8 +227,7 @@ _MOCK_MLFLOW_RUN_INFO = mlflow_entities.RunInfo(
 )
 
 _MOCK_MLFLOW_RUN_INFO_COMPLETE = mlflow_entities.RunInfo(
-    run_uuid=_TEST_MLFLOW_RUN_ID,
-    run_id=_TEST_MLFLOW_RUN_ID,
+    _TEST_MLFLOW_RUN_ID,
     experiment_id=_TEST_EXPERIMENT,
     user_id="",
     status=gca_execution.Execution.State.COMPLETE,

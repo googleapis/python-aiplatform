@@ -1414,8 +1414,6 @@ class MatchingEngineIndexEndpoint(base.VertexAiResourceNounWithFutureManager):
             MatchingEngineIndexEndpoint - IndexEndpoint resource object
         """
 
-        self.wait()
-
         _LOGGER.log_action_start_against_resource(
             "Deploying index",
             "index_endpoint",

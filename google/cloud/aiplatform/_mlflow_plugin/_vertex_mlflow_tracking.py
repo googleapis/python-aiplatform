@@ -166,8 +166,7 @@ class _VertexMlflowTracking(abstract_store.AbstractStore):
         """
 
         run_info = mlflow_entities.RunInfo(
-            run_id=f"{vertex_exp.name}-{vertex_run.name}",
-            run_uuid=f"{vertex_exp.name}-{vertex_run.name}",
+            f"{vertex_exp.name}-{vertex_run.name}",
             experiment_id=vertex_exp.name,
             user_id="",
             status=vertex_run_to_mflow_default[vertex_run.state],
@@ -388,8 +387,7 @@ class _VertexMlflowTracking(abstract_store.AbstractStore):
             )
 
         return mlflow_entities.RunInfo(
-            run_uuid=run_id,
-            run_id=run_id,
+            run_id,
             status=run_status,
             end_time=end_time,
             experiment_id=self._vertex_experiment,

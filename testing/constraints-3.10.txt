@@ -19,3 +19,4 @@ google-vizier==0.1.21
 google-adk==0.0.2
 sentencepiece<0.2.3 # 0.2.3 ships protobuf 7 gencode, which fails with protobuf<=5.29.4 on Python<3.14
 litellm==1.106.6
+tensorflow==2.14.1 # Legacy TF/Keras 2 tests run on Python 3.10

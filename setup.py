@@ -71,7 +71,6 @@ pipelines_extra_require = [
     "pyyaml>=5.3.1,<7",
 ]
 datasets_extra_require = [
-    "pyarrow >= 3.0.0, < 8.0.0; python_version<'3.10'",
     "pyarrow >= 10.0.1; python_version=='3.10'",
     "pyarrow >= 10.0.1; python_version=='3.11'",
     "pyarrow >= 14.0.0; python_version>='3.12'",
@@ -97,9 +96,8 @@ private_endpoints_extra_require = [
 ]
 
 autologging_extra_require = [
-    "mlflow>=1.27.0,<=2.16.0; python_version<'3.13'",
     # mlflow requires pyarrow<26, and only pyarrow 26+ has Python 3.15 wheels.
-    "mlflow>=1.27.0; python_version>='3.13' and python_version<'3.15'",
+    "mlflow>=1.27.0; python_version<'3.15'",
 ]
 
 preview_extra_require = []
@@ -139,7 +137,7 @@ ray_testing_extra_require = ray_extra_require + [
     # Framework version constraints copied from testing_extra_require
     "scikit-learn<1.6.0",
     "tensorflow; python_version<'3.13'",
-    "torch >= 2.0.0, < 2.1.0",
+    "torch >= 2.2.0",
     "xgboost",
     "xgboost_ray",
 ]
@@ -288,14 +286,10 @@ testing_extra_require = (
         "scikit-learn<1.6.0; python_version<='3.10'",
         "scikit-learn; python_version>'3.10'",
         # Lazy import requires > 2.12.0
-        "tensorflow == 2.14.1; python_version<='3.11'",
-        "tensorflow == 2.19.0; python_version>'3.11' and python_version<'3.13'",
+        "tensorflow >= 2.14.1, < 3.0.0; python_version<'3.13'",
         "protobuf >= 5.29.4; python_version>='3.14'",
         "protobuf <= 5.29.4; python_version<'3.14'",
-        # TODO(jayceeli) torch 2.1.0 has conflict with pyfakefs, will check if
-        # future versions fix this issue
-        "torch >= 2.0.0, < 2.1.0; python_version<='3.11'",
-        "torch >= 2.2.0; python_version>'3.11' and python_version<'3.13'",
+        "torch >= 2.2.0; python_version<'3.13'",
         "requests-toolbelt <= 1.0.0",
         "immutabledict",
         "xgboost",
