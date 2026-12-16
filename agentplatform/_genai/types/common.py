@@ -93,7 +93,7 @@ MetricSubclass = TypeVar("MetricSubclass", bound="Metric")
 
 
 class ImportMode(_common.CaseInSensitiveEnum):
-    """If set, `evaluation_set.name` selects an existing EvaluationSet to import into, and its other fields are ignored."""
+    """If set, `evaluation_set.name` selects an existing EvaluationSet to import into. `evaluation_set.encryption_spec` must match that EvaluationSet's encryption_spec (unset if it has none); other fields are ignored."""
 
     IMPORT_MODE_UNSPECIFIED = "IMPORT_MODE_UNSPECIFIED"
     """Creates a new EvaluationSet. `evaluation_set.name` is ignored."""
@@ -695,6 +695,23 @@ class ServingProfileScope(_common.CaseInSensitiveEnum):
     """The scope for Voices API."""
 
 
+class AiGeneratedLikelihood(_common.CaseInSensitiveEnum):
+    """Output only. Categorical likelihood that the content was generated or modified by AI."""
+
+    AI_GENERATED_LIKELIHOOD_UNSPECIFIED = "AI_GENERATED_LIKELIHOOD_UNSPECIFIED"
+    """Default unspecified likelihood."""
+    VERY_LOW = "VERY_LOW"
+    """Very low likelihood that the content is AI-generated or AI-modified."""
+    LOW = "LOW"
+    """Low likelihood that the content is AI-generated or AI-modified."""
+    MEDIUM = "MEDIUM"
+    """Medium likelihood that the content is AI-generated or AI-modified."""
+    HIGH = "HIGH"
+    """High likelihood that the content is AI-generated or AI-modified."""
+    VERY_HIGH = "VERY_HIGH"
+    """Very high likelihood that the content is AI-generated or AI-modified."""
+
+
 class EvaluationExperimentMergeStrategy(_common.CaseInSensitiveEnum):
     """Merge strategy for the evaluation experiment."""
 
@@ -821,23 +838,6 @@ class SkillRevisionState(_common.CaseInSensitiveEnum):
     """The Skill Revision was created, but failed to process."""
     DELETING = "DELETING"
     """The Skill Revision is being deleted."""
-
-
-class AiGeneratedLikelihood(_common.CaseInSensitiveEnum):
-    """Categorical likelihood that the content was generated or modified by AI."""
-
-    AI_GENERATED_LIKELIHOOD_UNSPECIFIED = "AI_GENERATED_LIKELIHOOD_UNSPECIFIED"
-    """Default unspecified likelihood."""
-    VERY_LOW = "VERY_LOW"
-    """Very low likelihood that the content is AI-generated or AI-modified."""
-    LOW = "LOW"
-    """Low likelihood that the content is AI-generated or AI-modified."""
-    MEDIUM = "MEDIUM"
-    """Medium likelihood that the content is AI-generated or AI-modified."""
-    HIGH = "HIGH"
-    """High likelihood that the content is AI-generated or AI-modified."""
-    VERY_HIGH = "VERY_HIGH"
-    """Very high likelihood that the content is AI-generated or AI-modified."""
 
 
 class C2paResultOutcome(_common.CaseInSensitiveEnum):
@@ -31849,7 +31849,7 @@ class DetectContentResponse(_common.BaseModel):
     )
     model_version: Optional[str] = Field(
         default=None,
-        description="""Output only. Version of the detection pipeline that produced the verdict (for example, ``ai-content-detection@001``).""",
+        description="""Output only. Version of the detection pipeline that produced the verdict (for example, `ai-content-detection@001`).""",
     )
 
 
@@ -31866,7 +31866,7 @@ class DetectContentResponseDict(TypedDict, total=False):
     """Output only. Unique identifier for the detection response."""
 
     model_version: Optional[str]
-    """Output only. Version of the detection pipeline that produced the verdict (for example, ``ai-content-detection@001``)."""
+    """Output only. Version of the detection pipeline that produced the verdict (for example, `ai-content-detection@001`)."""
 
 
 DetectContentResponseOrDict = Union[DetectContentResponse, DetectContentResponseDict]
