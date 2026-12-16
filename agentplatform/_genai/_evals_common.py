@@ -4019,15 +4019,22 @@ def _get_harbor_rewards(
     Each reward dict maps a reward name to its score. A task with no reward,
     for example a failed task or a task with no Harbor result for the
     candidate, has an empty dict, as in the Harbor mean and
-    `harbor_failed_items`.
+    `harbor_failed_items`. An item with no result, for example a result file
+    that the SDK cannot read, is a task with no reward, because a run with
+    Harbor candidates has only Harbor task items.
     """
     rewards_by_candidate: dict[str, list[dict[str, float]]] = {
         candidate: [] for candidate in candidates
     }
     for eval_item in eval_items:
-        if not eval_item or not _is_harbor_item(eval_item):
+        if not eval_item:
             continue
         response = eval_item.evaluation_response
+        has_result = response is not None and bool(
+            response.candidate_results or response.request
+        )
+        if has_result and not _is_harbor_item(eval_item):
+            continue
         item_rewards: dict[str, dict[str, float]] = {
             candidate: {} for candidate in rewards_by_candidate
         }
@@ -4056,14 +4063,21 @@ def _get_harbor_aggregated_metrics(
     """Converts the Harbor summary metrics of one candidate.
 
     Harbor computes the dataset metric. With one reward name, it has one key
-    that names the metric type, for example {"mean": 0.5}. With several reward
-    names, it has one key for each reward name. A "mean" key gives the
-    "harbor_result" metric. Other keys give "harbor_result/<key>" metrics, and
-    `mean_score` holds the value as Harbor computed it.
+    that names the metric type, for example {"mean": 0.5} or {"max": 1.0}.
+    With several reward names, it has one key for each reward name. A "mean"
+    key gives the "harbor_result" metric. Other keys give
+    "harbor_result/<key>" metrics, and `mean_score` holds the value as Harbor
+    computed it.
 
     `stdev_score` is the population standard deviation of the task rewards, the
     same as the STANDARD_DEVIATION of other metrics. Like the Harbor mean, it
-    uses 0 for a task with no reward.
+    uses 0 for a task with no reward. With one reward name and a built-in
+    metric type, it uses the reward of each task. Otherwise, only a key that
+    is a reward name has a standard deviation. Another key, for example from a
+    custom metric script, has none. There is also no standard deviation when
+    more tasks have no reward than `failed_items` counts, for example because
+    the SDK cannot read a result file. Then the task rewards are not the
+    rewards that Harbor used.
 
     Args:
       dataset_metric: The "<candidate>/harbor" summary metric value.
@@ -4086,14 +4100,32 @@ def _get_harbor_aggregated_metrics(
                 num_cases_error=num_cases_error,
             )
         ]
+    reward_names = {name for reward in rewards for name in reward}
+    is_one_reward = (
+        len(values) == 1
+        and next(iter(values)) in _evals_constant.HARBOR_METRIC_TYPES
+        and len(reward_names) <= 1
+    )
+    num_no_reward = sum(1 for reward in rewards if not reward)
+    matches_failed_items = num_no_reward <= (num_cases_error or 0)
+
+    def get_stdev(key: str) -> Optional[float]:
+        if not matches_failed_items:
+            return None
+        if is_one_reward:
+            return _population_stdev(
+                [next(iter(reward.values()), 0) for reward in rewards]
+            )
+        if key in reward_names:
+            return _population_stdev([reward.get(key, 0) for reward in rewards])
+        return None
+
     if list(values) == ["mean"]:
         return [
             types.AggregatedMetricResult(
                 metric_name=_evals_constant.HARBOR_RESULT_METRIC,
                 mean_score=values["mean"],
-                stdev_score=_population_stdev(
-                    [next(iter(reward.values()), 0) for reward in rewards]
-                ),
+                stdev_score=get_stdev("mean"),
                 num_cases_error=num_cases_error,
             )
         ]
@@ -4101,7 +4133,7 @@ def _get_harbor_aggregated_metrics(
         types.AggregatedMetricResult(
             metric_name=f"{_evals_constant.HARBOR_RESULT_METRIC}/{key}",
             mean_score=value,
-            stdev_score=_population_stdev([reward.get(key, 0) for reward in rewards]),
+            stdev_score=get_stdev(key),
             num_cases_error=num_cases_error,
         )
         for key, value in sorted(values.items())

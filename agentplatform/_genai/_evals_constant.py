@@ -166,3 +166,6 @@ HARBOR_SUMMARY_METRIC = "harbor"
 HARBOR_FAILED_ITEMS_SUMMARY_METRIC = "harbor_failed_items"
 # The name that the evaluation result shows instead of "harbor".
 HARBOR_RESULT_METRIC = "harbor_result"
+# The built-in Harbor metric types. With one reward name, the dataset metric
+# has one of these keys, unless a custom metric script computes it.
+HARBOR_METRIC_TYPES = frozenset({"mean", "max", "min", "sum"})

@@ -16000,9 +16000,14 @@ class TestGetEvaluationRun:
         ]
 
     def _get_summary_metrics_with_items(
-        self, metrics: dict[str, Any], item_results: list[dict[str, Any]]
+        self,
+        metrics: dict[str, Any],
+        item_results: list[dict[str, Any] | Exception],
     ) -> list[agentplatform_genai_types.AggregatedMetricResult]:
-        """Returns the summary metrics of a run with result items in GCS."""
+        """Returns the summary metrics of a run with result items in GCS.
+
+        An exception in `item_results` is raised by the read of that result file.
+        """
         item_names = [
             f"projects/123/locations/us-central1/evaluationItems/{i}"
             for i in range(len(item_results))
@@ -16031,7 +16036,12 @@ class TestGetEvaluationRun:
         ]
         with mock.patch.object(_evals_common, "_gcs_utils") as mock_gcs_utils:
             mock_gcs_utils.GcsUtils.return_value.read_file_contents.side_effect = [
-                json.dumps(item_result) for item_result in item_results
+                (
+                    item_result
+                    if isinstance(item_result, Exception)
+                    else json.dumps(item_result)
+                )
+                for item_result in item_results
             ]
             return self._get_evaluation_result().summary_metrics
 
@@ -16060,7 +16070,7 @@ class TestGetEvaluationRun:
         summary_metrics = self._get_summary_metrics_with_items(
             {
                 "coding-agent/harbor": {"mean": 0.5},
-                "coding-agent/harbor_failed_items": 1,
+                "coding-agent/harbor_failed_items": 2,
             },
             [
                 _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
@@ -16085,6 +16095,123 @@ class TestGetEvaluationRun:
         )
 
         assert summary_metrics[0].stdev_score == 0.5
+
+    @pytest.mark.parametrize(
+        "unread_result", [{}, api_exceptions.NotFound("result file")]
+    )
+    def test_get_evaluation_run_uses_zero_reward_of_unread_harbor_result(
+        self, unread_result
+    ):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": {"mean": 0.5},
+                "coding-agent/harbor_failed_items": 1,
+            },
+            [
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+                unread_result,
+            ],
+        )
+
+        assert summary_metrics[0].stdev_score == 0.5
+
+    @pytest.mark.parametrize(
+        "item_results",
+        [
+            [_harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}), {}],
+            [
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+                api_exceptions.NotFound("result file"),
+            ],
+            [
+                api_exceptions.PermissionDenied("result file"),
+                api_exceptions.PermissionDenied("result file"),
+            ],
+        ],
+    )
+    def test_get_evaluation_run_shows_no_stdev_with_unread_scored_task(
+        self, item_results
+    ):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": {"mean": 1.0},
+                "coding-agent/harbor_failed_items": 0,
+            },
+            item_results,
+        )
+
+        assert summary_metrics == [
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name="harbor_result", mean_score=1.0, num_cases_error=0
+            )
+        ]
+
+    @pytest.mark.parametrize(
+        "dataset_metric", [{"max": 1.0}, {"min": 0.0}, {"sum": 1.0}]
+    )
+    def test_get_evaluation_run_shows_reward_stdev_of_other_metric_type(
+        self, dataset_metric
+    ):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": dataset_metric,
+                "coding-agent/harbor_failed_items": 0,
+            },
+            [
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+                _harbor_item_result({"coding-agent": {"harbor/reward": 0.0}}),
+            ],
+        )
+
+        [key] = dataset_metric
+        assert summary_metrics == [
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name=f"harbor_result/{key}",
+                mean_score=dataset_metric[key],
+                stdev_score=0.5,
+                num_cases_error=0,
+            )
+        ]
+
+    def test_get_evaluation_run_shows_no_stdev_of_custom_metric_of_one_reward(self):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": {"pass@1": 0.5},
+                "coding-agent/harbor_failed_items": 0,
+            },
+            [
+                _harbor_item_result({"coding-agent": {"harbor/reward": 1.0}}),
+                _harbor_item_result({"coding-agent": {"harbor/reward": 0.0}}),
+            ],
+        )
+
+        assert summary_metrics == [
+            agentplatform_genai_types.AggregatedMetricResult(
+                metric_name="harbor_result/pass@1", mean_score=0.5, num_cases_error=0
+            )
+        ]
+
+    def test_get_evaluation_run_shows_no_stdev_of_key_that_is_not_reward_name(
+        self,
+    ):
+        summary_metrics = self._get_summary_metrics_with_items(
+            {
+                "coding-agent/harbor": {"pass_rate": 0.5, "reward": 0.5},
+                "coding-agent/harbor_failed_items": 0,
+            },
+            [
+                _harbor_item_result(
+                    {"coding-agent": {"harbor/reward": 1.0, "harbor/style": 1.0}}
+                ),
+                _harbor_item_result(
+                    {"coding-agent": {"harbor/reward": 0.0, "harbor/style": 1.0}}
+                ),
+            ],
+        )
+
+        assert [
+            (metric.metric_name, metric.stdev_score) for metric in summary_metrics
+        ] == [("harbor_result/pass_rate", None), ("harbor_result/reward", 0.5)]
 
     def test_get_evaluation_run_uses_zero_reward_of_candidate_without_result(self):
         summary_metrics = self._get_summary_metrics_with_items(
