@@ -1,5 +1,24 @@
 # Changelog
 
+## [2.14.0](https://github.com/googleapis/python-aiplatform/compare/v2.13.0...v2.14.0) (2026-12-16)
+
+
+### Features
+
+* Add universe_domain support to aiplatform.init and client creation ([25a7144](https://github.com/googleapis/python-aiplatform/commit/25a7144c812a1700dff7b8153d78e871cedd1a15))
+
+
+### Bug Fixes
+
+* GenAI Client(evals) - Fix the standard deviation of Harbor rewards in get_evaluation_run ([bcefa4f](https://github.com/googleapis/python-aiplatform/commit/bcefa4f2d3abc7db7830a63fb389d8277484c4ba))
+* GenAI Client(evals) - Skip agent config fetch when an interaction has no agent ([95787e6](https://github.com/googleapis/python-aiplatform/commit/95787e62a7b2480b561164dd162a5a6fa017eed7))
+* GenAI Client(evals) - Sort Harbor summary metrics by name and use the item error for an empty candidate error ([1c7263a](https://github.com/googleapis/python-aiplatform/commit/1c7263ac9cb549397e1772adcbe740f9c166792c))
+
+
+### Documentation
+
+* Update discovery doc ([c96a4e6](https://github.com/googleapis/python-aiplatform/commit/c96a4e6e30a22feb40e15729342367e5f50d0614))
+
 ## [2.13.0](https://github.com/googleapis/python-aiplatform/compare/v2.12.0...v2.13.0) (2026-12-15)
 
 
