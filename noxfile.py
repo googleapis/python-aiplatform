@@ -44,11 +44,10 @@ DEFAULT_PYTHON_VERSION = "3.10"
 DOCS_DEPENDENCIES = (
     "sphinx==5.0.2",
     "alabaster",
-    "google-cloud-aiplatform[evaluation]",
     "litellm==1.106.6",
     "recommonmark",
-    # setuptools >= 82 removed pkg_resources, which is still imported during
-    # sphinx-build (e.g. by google-cloud-bigquery).
+    # Keep setuptools < 82 defensively in case transitive docs dependencies
+    # fall back to pkg_resources on Python 3.10.
     "setuptools<82",
 )
 
@@ -60,11 +59,10 @@ DOCFX_DEPENDENCIES = (
     "sphinxcontrib-qthelp==1.0.3",
     "sphinxcontrib-serializinghtml==1.1.5",
     "alabaster",
-    "google-cloud-aiplatform[evaluation]",
     "litellm==1.106.6",
     "recommonmark",
-    # setuptools >= 82 removed pkg_resources, which is still imported during
-    # sphinx-build (e.g. by google-cloud-bigquery).
+    # Keep setuptools < 82 defensively in case transitive docs dependencies
+    # fall back to pkg_resources on Python 3.10.
     "setuptools<82",
 )
 
@@ -710,11 +708,7 @@ def cover(session):
 def docs(session):
     """Build the docs for this library."""
 
-    session.install("-e", ".")
-    session.install(
-        *DOCS_DEPENDENCIES,
-        "google-cloud-aiplatform[prediction]",
-    )
+    session.install("-e", ".[evaluation,prediction]", *DOCS_DEPENDENCIES)
 
     shutil.rmtree(os.path.join("docs", "_build"), ignore_errors=True)
     session.run(
@@ -734,11 +728,7 @@ def docs(session):
 def docfx(session):
     """Build the docfx yaml files for this library."""
 
-    session.install("-e", ".")
-    session.install(
-        *DOCFX_DEPENDENCIES,
-        "google-cloud-aiplatform[prediction]",
-    )
+    session.install("-e", ".[evaluation,prediction]", *DOCFX_DEPENDENCIES)
 
     shutil.rmtree(os.path.join("docs", "_build"), ignore_errors=True)
     session.run(
@@ -770,8 +760,7 @@ def docfx(session):
 def gemini_docs(session):
     """Build the docs for library related to Gemini."""
 
-    session.install("-e", ".")
-    session.install(*DOCS_DEPENDENCIES)
+    session.install("-e", ".[evaluation]", *DOCS_DEPENDENCIES)
 
     shutil.rmtree(os.path.join("docs", "_build"), ignore_errors=True)
     session.run(
@@ -791,8 +780,7 @@ def gemini_docs(session):
 def gemini_docfx(session):
     """Build the docfx yaml files for library related to Gemini."""
 
-    session.install("-e", ".")
-    session.install(*DOCFX_DEPENDENCIES)
+    session.install("-e", ".[evaluation]", *DOCFX_DEPENDENCIES)
 
     shutil.rmtree(os.path.join("docs", "_build"), ignore_errors=True)
     session.run(
