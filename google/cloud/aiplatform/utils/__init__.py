@@ -298,11 +298,20 @@ def validate_labels(labels: Dict[str, str]):
             )
 
 
-def validate_region(region: str) -> bool:
+def validate_region(
+    region: str,
+    *,
+    universe_domain: Optional[str] = None,
+    api_endpoint: Optional[str] = None,
+    credentials: Optional[auth_credentials.Credentials] = None,
+) -> bool:
     """Validates region against supported regions.
 
     Args:
         region: region to validate
+        universe_domain: optional universe domain override
+        api_endpoint: optional API endpoint override
+        credentials: optional credentials override
     Returns:
         bool: True if no errors raised
     Raises:
@@ -312,6 +321,13 @@ def validate_region(region: str) -> bool:
         raise ValueError(
             f"Please provide a region, select from {constants.SUPPORTED_REGIONS}"
         )
+
+    if initializer.global_config.is_custom_universe_or_endpoint(
+        universe_domain=universe_domain,
+        api_endpoint=api_endpoint,
+        credentials=credentials,
+    ):
+        return True
 
     region = region.lower()
     if region not in constants.SUPPORTED_REGIONS and not is_mrep_location(region):
@@ -1185,7 +1201,16 @@ def _timestamped_copy_to_gcs(
         blob_path = "/".join([gcs_blob_prefix, blob_path])
 
     # TODO(b/171202993) add user agent
-    client = storage.Client(project=project, credentials=credentials)
+    storage_kwargs: Dict[str, Any] = {
+        "project": project,
+        "credentials": credentials,
+    }
+    storage_client_options = initializer.global_config.get_storage_client_options(
+        credentials=credentials,
+    )
+    if storage_client_options is not None:
+        storage_kwargs["client_options"] = storage_client_options
+    client = storage.Client(**storage_kwargs)
     bucket = client.bucket(gcs_bucket)
     blob = bucket.blob(blob_path)
     blob.upload_from_filename(local_file_path)
