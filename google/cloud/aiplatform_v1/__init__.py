@@ -303,21 +303,28 @@ from .types.agent_anomaly_detection_service import (
 from .types.agent_anomaly_detection_service import (
     CreateAgentAnomalyDetectionScopeRequest,
 )
+from .types.agent_anomaly_detection_service import CreateDetectorRequest
+from .types.agent_anomaly_detection_service import CustomDetectorConfig
 from .types.agent_anomaly_detection_service import (
     DeleteAgentAnomalyDetectionScopeOperationMetadata,
 )
 from .types.agent_anomaly_detection_service import (
     DeleteAgentAnomalyDetectionScopeRequest,
 )
+from .types.agent_anomaly_detection_service import DeleteDetectorRequest
+from .types.agent_anomaly_detection_service import Detector
+from .types.agent_anomaly_detection_service import DisableDetectorRequest
 from .types.agent_anomaly_detection_service import (
     DisableMonitoredAgentOperationMetadata,
 )
 from .types.agent_anomaly_detection_service import DisableMonitoredAgentRequest
+from .types.agent_anomaly_detection_service import EnableDetectorRequest
 from .types.agent_anomaly_detection_service import EnableMonitoredAgentOperationMetadata
 from .types.agent_anomaly_detection_service import EnableMonitoredAgentRequest
 from .types.agent_anomaly_detection_service import GetAgentAnomalyDetectionScopeRequest
 from .types.agent_anomaly_detection_service import GetAnalyzedInvocationRequest
 from .types.agent_anomaly_detection_service import GetAnalyzedSessionRequest
+from .types.agent_anomaly_detection_service import GetDetectorRequest
 from .types.agent_anomaly_detection_service import GetMonitoredAgentRequest
 from .types.agent_anomaly_detection_service import (
     ListAgentAnomalyDetectionScopesRequest,
@@ -329,9 +336,14 @@ from .types.agent_anomaly_detection_service import ListAnalyzedInvocationsReques
 from .types.agent_anomaly_detection_service import ListAnalyzedInvocationsResponse
 from .types.agent_anomaly_detection_service import ListAnalyzedSessionsRequest
 from .types.agent_anomaly_detection_service import ListAnalyzedSessionsResponse
+from .types.agent_anomaly_detection_service import ListDetectorRevisionsRequest
+from .types.agent_anomaly_detection_service import ListDetectorRevisionsResponse
+from .types.agent_anomaly_detection_service import ListDetectorsRequest
+from .types.agent_anomaly_detection_service import ListDetectorsResponse
 from .types.agent_anomaly_detection_service import ListMonitoredAgentsRequest
 from .types.agent_anomaly_detection_service import ListMonitoredAgentsResponse
 from .types.agent_anomaly_detection_service import MonitoredAgent
+from .types.agent_anomaly_detection_service import UpdateDetectorRequest
 from .types.agent_anomaly_detection_service import AnalyzedSessionView
 from .types.agent_anomaly_detection_service import Severity
 from .types.annotation import Annotation
@@ -1573,6 +1585,7 @@ __all__ = (
     "CreateDatasetVersionRequest",
     "CreateDeploymentResourcePoolOperationMetadata",
     "CreateDeploymentResourcePoolRequest",
+    "CreateDetectorRequest",
     "CreateEndpointOperationMetadata",
     "CreateEndpointRequest",
     "CreateEntityTypeOperationMetadata",
@@ -1628,6 +1641,7 @@ __all__ = (
     "CreateTuningJobRequest",
     "CsvDestination",
     "CsvSource",
+    "CustomDetectorConfig",
     "CustomJob",
     "CustomJobSpec",
     "CustomOutput",
@@ -1651,6 +1665,7 @@ __all__ = (
     "DeleteDatasetRequest",
     "DeleteDatasetVersionRequest",
     "DeleteDeploymentResourcePoolRequest",
+    "DeleteDetectorRequest",
     "DeleteEndpointRequest",
     "DeleteEntityTypeRequest",
     "DeleteExecutionRequest",
@@ -1711,11 +1726,13 @@ __all__ = (
     "DeploymentResourcePoolServiceClient",
     "DeploymentStage",
     "DestinationFeatureSetting",
+    "Detector",
     "DirectPredictRequest",
     "DirectPredictResponse",
     "DirectRawPredictRequest",
     "DirectRawPredictResponse",
     "DirectUploadSource",
+    "DisableDetectorRequest",
     "DisableMonitoredAgentOperationMetadata",
     "DisableMonitoredAgentRequest",
     "DiskSpec",
@@ -1724,6 +1741,7 @@ __all__ = (
     "DynamicRetrievalConfig",
     "EmbedContentRequest",
     "EmbedContentResponse",
+    "EnableDetectorRequest",
     "EnableMonitoredAgentOperationMetadata",
     "EnableMonitoredAgentRequest",
     "EncryptionSpec",
@@ -1852,6 +1870,7 @@ __all__ = (
     "GetDatasetRequest",
     "GetDatasetVersionRequest",
     "GetDeploymentResourcePoolRequest",
+    "GetDetectorRequest",
     "GetEndpointRequest",
     "GetEntityTypeRequest",
     "GetExecutionRequest",
@@ -1965,6 +1984,10 @@ __all__ = (
     "ListDatasetsResponse",
     "ListDeploymentResourcePoolsRequest",
     "ListDeploymentResourcePoolsResponse",
+    "ListDetectorRevisionsRequest",
+    "ListDetectorRevisionsResponse",
+    "ListDetectorsRequest",
+    "ListDetectorsResponse",
     "ListEndpointsRequest",
     "ListEndpointsResponse",
     "ListEntityTypesRequest",
@@ -2436,6 +2459,7 @@ __all__ = (
     "UpdateDatasetVersionRequest",
     "UpdateDeploymentResourcePoolOperationMetadata",
     "UpdateDeploymentResourcePoolRequest",
+    "UpdateDetectorRequest",
     "UpdateEndpointLongRunningRequest",
     "UpdateEndpointOperationMetadata",
     "UpdateEndpointRequest",

@@ -25,14 +25,34 @@
                 "create_agent_anomaly_detection_scope"
               ]
             },
+            "CreateDetector": {
+              "methods": [
+                "create_detector"
+              ]
+            },
             "DeleteAgentAnomalyDetectionScope": {
               "methods": [
                 "delete_agent_anomaly_detection_scope"
               ]
             },
+            "DeleteDetector": {
+              "methods": [
+                "delete_detector"
+              ]
+            },
+            "DisableDetector": {
+              "methods": [
+                "disable_detector"
+              ]
+            },
             "DisableMonitoredAgent": {
               "methods": [
                 "disable_monitored_agent"
+              ]
+            },
+            "EnableDetector": {
+              "methods": [
+                "enable_detector"
               ]
             },
             "EnableMonitoredAgent": {
@@ -55,6 +75,11 @@
                 "get_analyzed_session"
               ]
             },
+            "GetDetector": {
+              "methods": [
+                "get_detector"
+              ]
+            },
             "GetMonitoredAgent": {
               "methods": [
                 "get_monitored_agent"
@@ -75,9 +100,24 @@
                 "list_analyzed_sessions"
               ]
             },
+            "ListDetectorRevisions": {
+              "methods": [
+                "list_detector_revisions"
+              ]
+            },
+            "ListDetectors": {
+              "methods": [
+                "list_detectors"
+              ]
+            },
             "ListMonitoredAgents": {
               "methods": [
                 "list_monitored_agents"
+              ]
+            },
+            "UpdateDetector": {
+              "methods": [
+                "update_detector"
               ]
             }
           }
@@ -100,14 +140,34 @@
                 "create_agent_anomaly_detection_scope"
               ]
             },
+            "CreateDetector": {
+              "methods": [
+                "create_detector"
+              ]
+            },
             "DeleteAgentAnomalyDetectionScope": {
               "methods": [
                 "delete_agent_anomaly_detection_scope"
               ]
             },
+            "DeleteDetector": {
+              "methods": [
+                "delete_detector"
+              ]
+            },
+            "DisableDetector": {
+              "methods": [
+                "disable_detector"
+              ]
+            },
             "DisableMonitoredAgent": {
               "methods": [
                 "disable_monitored_agent"
+              ]
+            },
+            "EnableDetector": {
+              "methods": [
+                "enable_detector"
               ]
             },
             "EnableMonitoredAgent": {
@@ -130,6 +190,11 @@
                 "get_analyzed_session"
               ]
             },
+            "GetDetector": {
+              "methods": [
+                "get_detector"
+              ]
+            },
             "GetMonitoredAgent": {
               "methods": [
                 "get_monitored_agent"
@@ -150,9 +215,24 @@
                 "list_analyzed_sessions"
               ]
             },
+            "ListDetectorRevisions": {
+              "methods": [
+                "list_detector_revisions"
+              ]
+            },
+            "ListDetectors": {
+              "methods": [
+                "list_detectors"
+              ]
+            },
             "ListMonitoredAgents": {
               "methods": [
                 "list_monitored_agents"
+              ]
+            },
+            "UpdateDetector": {
+              "methods": [
+                "update_detector"
               ]
             }
           }
@@ -175,14 +255,34 @@
                 "create_agent_anomaly_detection_scope"
               ]
             },
+            "CreateDetector": {
+              "methods": [
+                "create_detector"
+              ]
+            },
             "DeleteAgentAnomalyDetectionScope": {
               "methods": [
                 "delete_agent_anomaly_detection_scope"
               ]
             },
+            "DeleteDetector": {
+              "methods": [
+                "delete_detector"
+              ]
+            },
+            "DisableDetector": {
+              "methods": [
+                "disable_detector"
+              ]
+            },
             "DisableMonitoredAgent": {
               "methods": [
                 "disable_monitored_agent"
+              ]
+            },
+            "EnableDetector": {
+              "methods": [
+                "enable_detector"
               ]
             },
             "EnableMonitoredAgent": {
@@ -205,6 +305,11 @@
                 "get_analyzed_session"
               ]
             },
+            "GetDetector": {
+              "methods": [
+                "get_detector"
+              ]
+            },
             "GetMonitoredAgent": {
               "methods": [
                 "get_monitored_agent"
@@ -225,9 +330,24 @@
                 "list_analyzed_sessions"
               ]
             },
+            "ListDetectorRevisions": {
+              "methods": [
+                "list_detector_revisions"
+              ]
+            },
+            "ListDetectors": {
+              "methods": [
+                "list_detectors"
+              ]
+            },
             "ListMonitoredAgents": {
               "methods": [
                 "list_monitored_agents"
+              ]
+            },
+            "UpdateDetector": {
+              "methods": [
+                "update_detector"
               ]
             }
           }

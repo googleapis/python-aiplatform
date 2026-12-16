@@ -39,6 +39,7 @@ import warnings
 
 
 from google.cloud.aiplatform_v1.types import agent_anomaly_detection_service
+import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 
 
@@ -107,6 +108,14 @@ class AgentAnomalyDetectionServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_create_detector(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_create_detector(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_delete_agent_anomaly_detection_scope(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -115,11 +124,31 @@ class AgentAnomalyDetectionServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_delete_detector(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def pre_disable_detector(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_disable_detector(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_disable_monitored_agent(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_disable_monitored_agent(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_enable_detector(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_enable_detector(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -155,6 +184,14 @@ class AgentAnomalyDetectionServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_get_detector(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_get_detector(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_get_monitored_agent(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
@@ -187,11 +224,35 @@ class AgentAnomalyDetectionServiceRestInterceptor:
                 logging.log(f"Received response: {response}")
                 return response
 
+            def pre_list_detector_revisions(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_detector_revisions(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_list_detectors(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_list_detectors(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
             def pre_list_monitored_agents(self, request, metadata):
                 logging.log(f"Received request: {request}")
                 return request, metadata
 
             def post_list_monitored_agents(self, response):
+                logging.log(f"Received response: {response}")
+                return response
+
+            def pre_update_detector(self, request, metadata):
+                logging.log(f"Received request: {request}")
+                return request, metadata
+
+            def post_update_detector(self, response):
                 logging.log(f"Received response: {response}")
                 return response
 
@@ -352,6 +413,58 @@ class AgentAnomalyDetectionServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_create_detector(
+        self,
+        request: agent_anomaly_detection_service.CreateDetectorRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.CreateDetectorRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for create_detector
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentAnomalyDetectionService server.
+        """
+        return request, metadata
+
+    def post_create_detector(
+        self, response: agent_anomaly_detection_service.Detector
+    ) -> agent_anomaly_detection_service.Detector:
+        """Post-rpc interceptor for create_detector
+
+        DEPRECATED. Please use the `post_create_detector_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentAnomalyDetectionService server but before
+        it is returned to user code. This `post_create_detector` interceptor runs
+        before the `post_create_detector_with_metadata` interceptor.
+        """
+        return response
+
+    def post_create_detector_with_metadata(
+        self,
+        response: agent_anomaly_detection_service.Detector,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.Detector,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for create_detector
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentAnomalyDetectionService server but before it is returned to user code.
+
+        We recommend only using this `post_create_detector_with_metadata`
+        interceptor in new development instead of the `post_create_detector` interceptor.
+        When both interceptors are used, this `post_create_detector_with_metadata` interceptor runs after the
+        `post_create_detector` interceptor. The (possibly modified) response returned by
+        `post_create_detector` will be passed to
+        `post_create_detector_with_metadata`.
+        """
+        return response, metadata
+
     def pre_delete_agent_anomaly_detection_scope(
         self,
         request: agent_anomaly_detection_service.DeleteAgentAnomalyDetectionScopeRequest,
@@ -401,6 +514,73 @@ class AgentAnomalyDetectionServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_delete_detector(
+        self,
+        request: agent_anomaly_detection_service.DeleteDetectorRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.DeleteDetectorRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for delete_detector
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentAnomalyDetectionService server.
+        """
+        return request, metadata
+
+    def pre_disable_detector(
+        self,
+        request: agent_anomaly_detection_service.DisableDetectorRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.DisableDetectorRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for disable_detector
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentAnomalyDetectionService server.
+        """
+        return request, metadata
+
+    def post_disable_detector(
+        self, response: agent_anomaly_detection_service.Detector
+    ) -> agent_anomaly_detection_service.Detector:
+        """Post-rpc interceptor for disable_detector
+
+        DEPRECATED. Please use the `post_disable_detector_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentAnomalyDetectionService server but before
+        it is returned to user code. This `post_disable_detector` interceptor runs
+        before the `post_disable_detector_with_metadata` interceptor.
+        """
+        return response
+
+    def post_disable_detector_with_metadata(
+        self,
+        response: agent_anomaly_detection_service.Detector,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.Detector,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for disable_detector
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentAnomalyDetectionService server but before it is returned to user code.
+
+        We recommend only using this `post_disable_detector_with_metadata`
+        interceptor in new development instead of the `post_disable_detector` interceptor.
+        When both interceptors are used, this `post_disable_detector_with_metadata` interceptor runs after the
+        `post_disable_detector` interceptor. The (possibly modified) response returned by
+        `post_disable_detector` will be passed to
+        `post_disable_detector_with_metadata`.
+        """
+        return response, metadata
+
     def pre_disable_monitored_agent(
         self,
         request: agent_anomaly_detection_service.DisableMonitoredAgentRequest,
@@ -447,6 +627,58 @@ class AgentAnomalyDetectionServiceRestInterceptor:
         `post_disable_monitored_agent` interceptor. The (possibly modified) response returned by
         `post_disable_monitored_agent` will be passed to
         `post_disable_monitored_agent_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_enable_detector(
+        self,
+        request: agent_anomaly_detection_service.EnableDetectorRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.EnableDetectorRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for enable_detector
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentAnomalyDetectionService server.
+        """
+        return request, metadata
+
+    def post_enable_detector(
+        self, response: agent_anomaly_detection_service.Detector
+    ) -> agent_anomaly_detection_service.Detector:
+        """Post-rpc interceptor for enable_detector
+
+        DEPRECATED. Please use the `post_enable_detector_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentAnomalyDetectionService server but before
+        it is returned to user code. This `post_enable_detector` interceptor runs
+        before the `post_enable_detector_with_metadata` interceptor.
+        """
+        return response
+
+    def post_enable_detector_with_metadata(
+        self,
+        response: agent_anomaly_detection_service.Detector,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.Detector,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for enable_detector
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentAnomalyDetectionService server but before it is returned to user code.
+
+        We recommend only using this `post_enable_detector_with_metadata`
+        interceptor in new development instead of the `post_enable_detector` interceptor.
+        When both interceptors are used, this `post_enable_detector_with_metadata` interceptor runs after the
+        `post_enable_detector` interceptor. The (possibly modified) response returned by
+        `post_enable_detector` will be passed to
+        `post_enable_detector_with_metadata`.
         """
         return response, metadata
 
@@ -652,6 +884,58 @@ class AgentAnomalyDetectionServiceRestInterceptor:
         `post_get_analyzed_session` interceptor. The (possibly modified) response returned by
         `post_get_analyzed_session` will be passed to
         `post_get_analyzed_session_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_get_detector(
+        self,
+        request: agent_anomaly_detection_service.GetDetectorRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.GetDetectorRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for get_detector
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentAnomalyDetectionService server.
+        """
+        return request, metadata
+
+    def post_get_detector(
+        self, response: agent_anomaly_detection_service.Detector
+    ) -> agent_anomaly_detection_service.Detector:
+        """Post-rpc interceptor for get_detector
+
+        DEPRECATED. Please use the `post_get_detector_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentAnomalyDetectionService server but before
+        it is returned to user code. This `post_get_detector` interceptor runs
+        before the `post_get_detector_with_metadata` interceptor.
+        """
+        return response
+
+    def post_get_detector_with_metadata(
+        self,
+        response: agent_anomaly_detection_service.Detector,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.Detector,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for get_detector
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentAnomalyDetectionService server but before it is returned to user code.
+
+        We recommend only using this `post_get_detector_with_metadata`
+        interceptor in new development instead of the `post_get_detector` interceptor.
+        When both interceptors are used, this `post_get_detector_with_metadata` interceptor runs after the
+        `post_get_detector` interceptor. The (possibly modified) response returned by
+        `post_get_detector` will be passed to
+        `post_get_detector_with_metadata`.
         """
         return response, metadata
 
@@ -864,6 +1148,110 @@ class AgentAnomalyDetectionServiceRestInterceptor:
         """
         return response, metadata
 
+    def pre_list_detector_revisions(
+        self,
+        request: agent_anomaly_detection_service.ListDetectorRevisionsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.ListDetectorRevisionsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_detector_revisions
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentAnomalyDetectionService server.
+        """
+        return request, metadata
+
+    def post_list_detector_revisions(
+        self, response: agent_anomaly_detection_service.ListDetectorRevisionsResponse
+    ) -> agent_anomaly_detection_service.ListDetectorRevisionsResponse:
+        """Post-rpc interceptor for list_detector_revisions
+
+        DEPRECATED. Please use the `post_list_detector_revisions_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentAnomalyDetectionService server but before
+        it is returned to user code. This `post_list_detector_revisions` interceptor runs
+        before the `post_list_detector_revisions_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_detector_revisions_with_metadata(
+        self,
+        response: agent_anomaly_detection_service.ListDetectorRevisionsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.ListDetectorRevisionsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_detector_revisions
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentAnomalyDetectionService server but before it is returned to user code.
+
+        We recommend only using this `post_list_detector_revisions_with_metadata`
+        interceptor in new development instead of the `post_list_detector_revisions` interceptor.
+        When both interceptors are used, this `post_list_detector_revisions_with_metadata` interceptor runs after the
+        `post_list_detector_revisions` interceptor. The (possibly modified) response returned by
+        `post_list_detector_revisions` will be passed to
+        `post_list_detector_revisions_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_list_detectors(
+        self,
+        request: agent_anomaly_detection_service.ListDetectorsRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.ListDetectorsRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for list_detectors
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentAnomalyDetectionService server.
+        """
+        return request, metadata
+
+    def post_list_detectors(
+        self, response: agent_anomaly_detection_service.ListDetectorsResponse
+    ) -> agent_anomaly_detection_service.ListDetectorsResponse:
+        """Post-rpc interceptor for list_detectors
+
+        DEPRECATED. Please use the `post_list_detectors_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentAnomalyDetectionService server but before
+        it is returned to user code. This `post_list_detectors` interceptor runs
+        before the `post_list_detectors_with_metadata` interceptor.
+        """
+        return response
+
+    def post_list_detectors_with_metadata(
+        self,
+        response: agent_anomaly_detection_service.ListDetectorsResponse,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.ListDetectorsResponse,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for list_detectors
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentAnomalyDetectionService server but before it is returned to user code.
+
+        We recommend only using this `post_list_detectors_with_metadata`
+        interceptor in new development instead of the `post_list_detectors` interceptor.
+        When both interceptors are used, this `post_list_detectors_with_metadata` interceptor runs after the
+        `post_list_detectors` interceptor. The (possibly modified) response returned by
+        `post_list_detectors` will be passed to
+        `post_list_detectors_with_metadata`.
+        """
+        return response, metadata
+
     def pre_list_monitored_agents(
         self,
         request: agent_anomaly_detection_service.ListMonitoredAgentsRequest,
@@ -913,6 +1301,58 @@ class AgentAnomalyDetectionServiceRestInterceptor:
         `post_list_monitored_agents` interceptor. The (possibly modified) response returned by
         `post_list_monitored_agents` will be passed to
         `post_list_monitored_agents_with_metadata`.
+        """
+        return response, metadata
+
+    def pre_update_detector(
+        self,
+        request: agent_anomaly_detection_service.UpdateDetectorRequest,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.UpdateDetectorRequest,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Pre-rpc interceptor for update_detector
+
+        Override in a subclass to manipulate the request or metadata
+        before they are sent to the AgentAnomalyDetectionService server.
+        """
+        return request, metadata
+
+    def post_update_detector(
+        self, response: agent_anomaly_detection_service.Detector
+    ) -> agent_anomaly_detection_service.Detector:
+        """Post-rpc interceptor for update_detector
+
+        DEPRECATED. Please use the `post_update_detector_with_metadata`
+        interceptor instead.
+
+        Override in a subclass to read or manipulate the response
+        after it is returned by the AgentAnomalyDetectionService server but before
+        it is returned to user code. This `post_update_detector` interceptor runs
+        before the `post_update_detector_with_metadata` interceptor.
+        """
+        return response
+
+    def post_update_detector_with_metadata(
+        self,
+        response: agent_anomaly_detection_service.Detector,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]],
+    ) -> Tuple[
+        agent_anomaly_detection_service.Detector,
+        Sequence[Tuple[str, Union[str, bytes]]],
+    ]:
+        """Post-rpc interceptor for update_detector
+
+        Override in a subclass to read or manipulate the response or metadata after it
+        is returned by the AgentAnomalyDetectionService server but before it is returned to user code.
+
+        We recommend only using this `post_update_detector_with_metadata`
+        interceptor in new development instead of the `post_update_detector` interceptor.
+        When both interceptors are used, this `post_update_detector_with_metadata` interceptor runs after the
+        `post_update_detector` interceptor. The (possibly modified) response returned by
+        `post_update_detector` will be passed to
+        `post_update_detector_with_metadata`.
         """
         return response, metadata
 
@@ -3787,6 +4227,163 @@ class AgentAnomalyDetectionServiceRestTransport(
                 )
             return resp
 
+    class _CreateDetector(
+        _BaseAgentAnomalyDetectionServiceRestTransport._BaseCreateDetector,
+        AgentAnomalyDetectionServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentAnomalyDetectionServiceRestTransport.CreateDetector")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agent_anomaly_detection_service.CreateDetectorRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agent_anomaly_detection_service.Detector:
+            r"""Call the create detector method over HTTP.
+
+            Args:
+                request (~.agent_anomaly_detection_service.CreateDetectorRequest):
+                    The request object. Request message for
+                [AgentAnomalyDetectionService.CreateDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.CreateDetector].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agent_anomaly_detection_service.Detector:
+                    Represents a security rule or
+                LLM-as-a-judge entity that scans agent
+                interactions for anomalies.
+
+            """
+
+            http_options = (
+                _BaseAgentAnomalyDetectionServiceRestTransport._BaseCreateDetector._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_create_detector(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentAnomalyDetectionServiceRestTransport._BaseCreateDetector,
+                    "_BaseCreateDetector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.CreateDetector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "CreateDetector",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentAnomalyDetectionServiceRestTransport._CreateDetector._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agent_anomaly_detection_service.Detector()
+            pb_resp = agent_anomaly_detection_service.Detector.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_create_detector(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_create_detector_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agent_anomaly_detection_service.Detector.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.create_detector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "CreateDetector",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _DeleteAgentAnomalyDetectionScope(
         _BaseAgentAnomalyDetectionServiceRestTransport._BaseDeleteAgentAnomalyDetectionScope,
         AgentAnomalyDetectionServiceRestStub,
@@ -3945,6 +4542,275 @@ class AgentAnomalyDetectionServiceRestTransport(
                 )
             return resp
 
+    class _DeleteDetector(
+        _BaseAgentAnomalyDetectionServiceRestTransport._BaseDeleteDetector,
+        AgentAnomalyDetectionServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentAnomalyDetectionServiceRestTransport.DeleteDetector")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agent_anomaly_detection_service.DeleteDetectorRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ):
+            r"""Call the delete detector method over HTTP.
+
+            Args:
+                request (~.agent_anomaly_detection_service.DeleteDetectorRequest):
+                    The request object. Request message for
+                [AgentAnomalyDetectionService.DeleteDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.DeleteDetector].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+            """
+
+            http_options = (
+                _BaseAgentAnomalyDetectionServiceRestTransport._BaseDeleteDetector._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_delete_detector(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentAnomalyDetectionServiceRestTransport._BaseDeleteDetector,
+                    "_BaseDeleteDetector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.DeleteDetector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "DeleteDetector",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentAnomalyDetectionServiceRestTransport._DeleteDetector._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+    class _DisableDetector(
+        _BaseAgentAnomalyDetectionServiceRestTransport._BaseDisableDetector,
+        AgentAnomalyDetectionServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentAnomalyDetectionServiceRestTransport.DisableDetector")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agent_anomaly_detection_service.DisableDetectorRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agent_anomaly_detection_service.Detector:
+            r"""Call the disable detector method over HTTP.
+
+            Args:
+                request (~.agent_anomaly_detection_service.DisableDetectorRequest):
+                    The request object. Request message for
+                [AgentAnomalyDetectionService.DisableDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.DisableDetector].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agent_anomaly_detection_service.Detector:
+                    Represents a security rule or
+                LLM-as-a-judge entity that scans agent
+                interactions for anomalies.
+
+            """
+
+            http_options = (
+                _BaseAgentAnomalyDetectionServiceRestTransport._BaseDisableDetector._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_disable_detector(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentAnomalyDetectionServiceRestTransport._BaseDisableDetector,
+                    "_BaseDisableDetector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.DisableDetector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "DisableDetector",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentAnomalyDetectionServiceRestTransport._DisableDetector._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+                body,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agent_anomaly_detection_service.Detector()
+            pb_resp = agent_anomaly_detection_service.Detector.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_disable_detector(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_disable_detector_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agent_anomaly_detection_service.Detector.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.disable_detector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "DisableDetector",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _DisableMonitoredAgent(
         _BaseAgentAnomalyDetectionServiceRestTransport._BaseDisableMonitoredAgent,
         AgentAnomalyDetectionServiceRestStub,
@@ -4094,6 +4960,163 @@ class AgentAnomalyDetectionServiceRestTransport(
                     extra={
                         "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
                         "rpcName": "DisableMonitoredAgent",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _EnableDetector(
+        _BaseAgentAnomalyDetectionServiceRestTransport._BaseEnableDetector,
+        AgentAnomalyDetectionServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentAnomalyDetectionServiceRestTransport.EnableDetector")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agent_anomaly_detection_service.EnableDetectorRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agent_anomaly_detection_service.Detector:
+            r"""Call the enable detector method over HTTP.
+
+            Args:
+                request (~.agent_anomaly_detection_service.EnableDetectorRequest):
+                    The request object. Request message for
+                [AgentAnomalyDetectionService.EnableDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.EnableDetector].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agent_anomaly_detection_service.Detector:
+                    Represents a security rule or
+                LLM-as-a-judge entity that scans agent
+                interactions for anomalies.
+
+            """
+
+            http_options = (
+                _BaseAgentAnomalyDetectionServiceRestTransport._BaseEnableDetector._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_enable_detector(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentAnomalyDetectionServiceRestTransport._BaseEnableDetector,
+                    "_BaseEnableDetector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.EnableDetector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "EnableDetector",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentAnomalyDetectionServiceRestTransport._EnableDetector._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agent_anomaly_detection_service.Detector()
+            pb_resp = agent_anomaly_detection_service.Detector.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_enable_detector(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_enable_detector_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agent_anomaly_detection_service.Detector.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.enable_detector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "EnableDetector",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -4724,6 +5747,161 @@ class AgentAnomalyDetectionServiceRestTransport(
                     extra={
                         "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
                         "rpcName": "GetAnalyzedSession",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _GetDetector(
+        _BaseAgentAnomalyDetectionServiceRestTransport._BaseGetDetector,
+        AgentAnomalyDetectionServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentAnomalyDetectionServiceRestTransport.GetDetector")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agent_anomaly_detection_service.GetDetectorRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agent_anomaly_detection_service.Detector:
+            r"""Call the get detector method over HTTP.
+
+            Args:
+                request (~.agent_anomaly_detection_service.GetDetectorRequest):
+                    The request object. Request message for
+                [AgentAnomalyDetectionService.GetDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.GetDetector].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agent_anomaly_detection_service.Detector:
+                    Represents a security rule or
+                LLM-as-a-judge entity that scans agent
+                interactions for anomalies.
+
+            """
+
+            http_options = (
+                _BaseAgentAnomalyDetectionServiceRestTransport._BaseGetDetector._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_get_detector(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentAnomalyDetectionServiceRestTransport._BaseGetDetector,
+                    "_BaseGetDetector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.GetDetector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "GetDetector",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentAnomalyDetectionServiceRestTransport._GetDetector._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agent_anomaly_detection_service.Detector()
+            pb_resp = agent_anomaly_detection_service.Detector.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_get_detector(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_get_detector_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agent_anomaly_detection_service.Detector.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.get_detector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "GetDetector",
                         "metadata": http_response["headers"],
                         "httpResponse": http_response,
                     },
@@ -5361,6 +6539,320 @@ class AgentAnomalyDetectionServiceRestTransport(
                 )
             return resp
 
+    class _ListDetectorRevisions(
+        _BaseAgentAnomalyDetectionServiceRestTransport._BaseListDetectorRevisions,
+        AgentAnomalyDetectionServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash(
+                "AgentAnomalyDetectionServiceRestTransport.ListDetectorRevisions"
+            )
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agent_anomaly_detection_service.ListDetectorRevisionsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agent_anomaly_detection_service.ListDetectorRevisionsResponse:
+            r"""Call the list detector revisions method over HTTP.
+
+            Args:
+                request (~.agent_anomaly_detection_service.ListDetectorRevisionsRequest):
+                    The request object. Request message for
+                [AgentAnomalyDetectionService.ListDetectorRevisions][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.ListDetectorRevisions].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agent_anomaly_detection_service.ListDetectorRevisionsResponse:
+                    Response message for
+                [AgentAnomalyDetectionService.ListDetectorRevisions][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.ListDetectorRevisions].
+
+            """
+
+            http_options = (
+                _BaseAgentAnomalyDetectionServiceRestTransport._BaseListDetectorRevisions._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_list_detector_revisions(
+                request, metadata
+            )
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentAnomalyDetectionServiceRestTransport._BaseListDetectorRevisions,
+                    "_BaseListDetectorRevisions__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.ListDetectorRevisions",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "ListDetectorRevisions",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = AgentAnomalyDetectionServiceRestTransport._ListDetectorRevisions._get_response(
+                self._host,
+                metadata,
+                query_params,
+                self._session,
+                timeout,
+                transcoded_request,
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agent_anomaly_detection_service.ListDetectorRevisionsResponse()
+            pb_resp = agent_anomaly_detection_service.ListDetectorRevisionsResponse.pb(
+                resp
+            )
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_detector_revisions(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_detector_revisions_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agent_anomaly_detection_service.ListDetectorRevisionsResponse.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.list_detector_revisions",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "ListDetectorRevisions",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
+    class _ListDetectors(
+        _BaseAgentAnomalyDetectionServiceRestTransport._BaseListDetectors,
+        AgentAnomalyDetectionServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentAnomalyDetectionServiceRestTransport.ListDetectors")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agent_anomaly_detection_service.ListDetectorsRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agent_anomaly_detection_service.ListDetectorsResponse:
+            r"""Call the list detectors method over HTTP.
+
+            Args:
+                request (~.agent_anomaly_detection_service.ListDetectorsRequest):
+                    The request object. Request message for
+                [AgentAnomalyDetectionService.ListDetectors][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.ListDetectors].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agent_anomaly_detection_service.ListDetectorsResponse:
+                    Response message for
+                [AgentAnomalyDetectionService.ListDetectors][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.ListDetectors].
+
+            """
+
+            http_options = (
+                _BaseAgentAnomalyDetectionServiceRestTransport._BaseListDetectors._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_list_detectors(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentAnomalyDetectionServiceRestTransport._BaseListDetectors,
+                    "_BaseListDetectors__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.ListDetectors",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "ListDetectors",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentAnomalyDetectionServiceRestTransport._ListDetectors._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agent_anomaly_detection_service.ListDetectorsResponse()
+            pb_resp = agent_anomaly_detection_service.ListDetectorsResponse.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_list_detectors(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_list_detectors_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = (
+                        agent_anomaly_detection_service.ListDetectorsResponse.to_json(
+                            response
+                        )
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.list_detectors",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "ListDetectors",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     class _ListMonitoredAgents(
         _BaseAgentAnomalyDetectionServiceRestTransport._BaseListMonitoredAgents,
         AgentAnomalyDetectionServiceRestStub,
@@ -5517,6 +7009,163 @@ class AgentAnomalyDetectionServiceRestTransport(
                 )
             return resp
 
+    class _UpdateDetector(
+        _BaseAgentAnomalyDetectionServiceRestTransport._BaseUpdateDetector,
+        AgentAnomalyDetectionServiceRestStub,
+    ):
+        def __hash__(self):
+            return hash("AgentAnomalyDetectionServiceRestTransport.UpdateDetector")
+
+        @staticmethod
+        def _get_response(
+            host,
+            metadata,
+            query_params,
+            session,
+            timeout,
+            transcoded_request,
+            body=None,
+        ):
+
+            uri = transcoded_request["uri"]
+            method = transcoded_request["method"]
+            headers = dict(metadata)
+            headers["Content-Type"] = "application/json"
+            response = getattr(session, method)(
+                "{host}{uri}".format(host=host, uri=uri),
+                timeout=timeout,
+                headers=headers,
+                params=rest_helpers.flatten_query_params(query_params, strict=True),
+                data=body,
+            )
+            return response
+
+        def __call__(
+            self,
+            request: agent_anomaly_detection_service.UpdateDetectorRequest,
+            *,
+            retry: OptionalRetry = gapic_v1.method.DEFAULT,
+            timeout: Optional[float] = None,
+            metadata: Sequence[Tuple[str, Union[str, bytes]]] = (),
+        ) -> agent_anomaly_detection_service.Detector:
+            r"""Call the update detector method over HTTP.
+
+            Args:
+                request (~.agent_anomaly_detection_service.UpdateDetectorRequest):
+                    The request object. Request message for
+                [AgentAnomalyDetectionService.UpdateDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.UpdateDetector].
+                retry (google.api_core.retry.Retry): Designation of what errors, if any,
+                    should be retried.
+                timeout (float): The timeout for this request.
+                metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                    sent along with the request as metadata. Normally, each value must be of type `str`,
+                    but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                    be of type `bytes`.
+
+            Returns:
+                ~.agent_anomaly_detection_service.Detector:
+                    Represents a security rule or
+                LLM-as-a-judge entity that scans agent
+                interactions for anomalies.
+
+            """
+
+            http_options = (
+                _BaseAgentAnomalyDetectionServiceRestTransport._BaseUpdateDetector._get_http_options()
+            )
+            request, metadata = self._interceptor.pre_update_detector(request, metadata)
+            transcoded_request, body, query_params = transcode_request(
+                http_options,
+                request,
+                required_fields_default_values=getattr(
+                    _BaseAgentAnomalyDetectionServiceRestTransport._BaseUpdateDetector,
+                    "_BaseUpdateDetector__REQUIRED_FIELDS_DEFAULT_VALUES",
+                    None,
+                ),
+                rest_numeric_enums=True,
+            )
+
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                request_url = "{host}{uri}".format(
+                    host=self._host, uri=transcoded_request["uri"]
+                )
+                method = transcoded_request["method"]
+                try:
+                    request_payload = type(request).to_json(request)
+                except:
+                    request_payload = None
+                http_request = {
+                    "payload": request_payload,
+                    "requestMethod": method,
+                    "requestUrl": request_url,
+                    "headers": dict(metadata),
+                }
+                _LOGGER.debug(
+                    f"Sending request for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.UpdateDetector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "UpdateDetector",
+                        "httpRequest": http_request,
+                        "metadata": http_request["headers"],
+                    },
+                )
+
+            # Send the request
+            response = (
+                AgentAnomalyDetectionServiceRestTransport._UpdateDetector._get_response(
+                    self._host,
+                    metadata,
+                    query_params,
+                    self._session,
+                    timeout,
+                    transcoded_request,
+                    body,
+                )
+            )
+
+            # In case of error, raise the appropriate core_exceptions.GoogleAPICallError exception
+            # subclass.
+            if response.status_code >= 400:
+                raise core_exceptions.from_http_response(response)
+
+            # Return the response
+            resp = agent_anomaly_detection_service.Detector()
+            pb_resp = agent_anomaly_detection_service.Detector.pb(resp)
+
+            json_format.Parse(response.content, pb_resp, ignore_unknown_fields=True)
+
+            resp = self._interceptor.post_update_detector(resp)
+            response_metadata = [(k, str(v)) for k, v in response.headers.items()]
+            resp, _ = self._interceptor.post_update_detector_with_metadata(
+                resp, response_metadata
+            )
+            if CLIENT_LOGGING_SUPPORTED and _LOGGER.isEnabledFor(
+                logging.DEBUG
+            ):  # pragma: NO COVER
+                try:
+                    response_payload = agent_anomaly_detection_service.Detector.to_json(
+                        response
+                    )
+                except:
+                    response_payload = None
+                http_response = {
+                    "payload": response_payload,
+                    "headers": dict(response.headers),
+                    "status": response.status_code,
+                }
+                _LOGGER.debug(
+                    "Received response for google.cloud.aiplatform_v1.AgentAnomalyDetectionServiceClient.update_detector",
+                    extra={
+                        "serviceName": "google.cloud.aiplatform.v1.AgentAnomalyDetectionService",
+                        "rpcName": "UpdateDetector",
+                        "metadata": http_response["headers"],
+                        "httpResponse": http_response,
+                    },
+                )
+            return resp
+
     @property
     def aggregate_analyzed_sessions(
         self,
@@ -5551,6 +7200,17 @@ class AgentAnomalyDetectionServiceRestTransport(
         return self._CreateAgentAnomalyDetectionScope(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def create_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.CreateDetectorRequest],
+        agent_anomaly_detection_service.Detector,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._CreateDetector(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def delete_agent_anomaly_detection_scope(
         self,
     ) -> Callable[
@@ -5562,6 +7222,27 @@ class AgentAnomalyDetectionServiceRestTransport(
         return self._DeleteAgentAnomalyDetectionScope(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def delete_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.DeleteDetectorRequest], empty_pb2.Empty
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DeleteDetector(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def disable_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.DisableDetectorRequest],
+        agent_anomaly_detection_service.Detector,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._DisableDetector(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def disable_monitored_agent(
         self,
     ) -> Callable[
@@ -5571,6 +7252,17 @@ class AgentAnomalyDetectionServiceRestTransport(
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._DisableMonitoredAgent(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def enable_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.EnableDetectorRequest],
+        agent_anomaly_detection_service.Detector,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._EnableDetector(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def enable_monitored_agent(
@@ -5617,6 +7309,17 @@ class AgentAnomalyDetectionServiceRestTransport(
         return self._GetAnalyzedSession(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def get_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.GetDetectorRequest],
+        agent_anomaly_detection_service.Detector,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._GetDetector(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def get_monitored_agent(
         self,
     ) -> Callable[
@@ -5661,6 +7364,28 @@ class AgentAnomalyDetectionServiceRestTransport(
         return self._ListAnalyzedSessions(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
+    def list_detector_revisions(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.ListDetectorRevisionsRequest],
+        agent_anomaly_detection_service.ListDetectorRevisionsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListDetectorRevisions(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def list_detectors(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.ListDetectorsRequest],
+        agent_anomaly_detection_service.ListDetectorsResponse,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._ListDetectors(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
     def list_monitored_agents(
         self,
     ) -> Callable[
@@ -5670,6 +7395,17 @@ class AgentAnomalyDetectionServiceRestTransport(
         # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
         # In C++ this would require a dynamic_cast
         return self._ListMonitoredAgents(self._session, self._host, self._interceptor)  # type: ignore
+
+    @property
+    def update_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.UpdateDetectorRequest],
+        agent_anomaly_detection_service.Detector,
+    ]:
+        # The return type is fine, but mypy isn't sophisticated enough to determine what's going on here.
+        # In C++ this would require a dynamic_cast
+        return self._UpdateDetector(self._session, self._host, self._interceptor)  # type: ignore
 
     @property
     def get_location(self):

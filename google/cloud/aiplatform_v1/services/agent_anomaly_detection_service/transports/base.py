@@ -33,6 +33,7 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.iam.v1 import iam_policy_pb2  # type: ignore
 from google.iam.v1 import policy_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
+import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 
 DEFAULT_CLIENT_INFO = gapic_v1.client_info.ClientInfo(
     gapic_version=package_version.__version__
@@ -183,6 +184,46 @@ class AgentAnomalyDetectionServiceTransport(abc.ABC):
             ),
             self.list_agent_anomaly_detection_scopes: gapic_v1.method.wrap_method(
                 self.list_agent_anomaly_detection_scopes,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.create_detector: gapic_v1.method.wrap_method(
+                self.create_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_detectors: gapic_v1.method.wrap_method(
+                self.list_detectors,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_detector: gapic_v1.method.wrap_method(
+                self.get_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_detector_revisions: gapic_v1.method.wrap_method(
+                self.list_detector_revisions,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_detector: gapic_v1.method.wrap_method(
+                self.update_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.enable_detector: gapic_v1.method.wrap_method(
+                self.enable_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.disable_detector: gapic_v1.method.wrap_method(
+                self.disable_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_detector: gapic_v1.method.wrap_method(
+                self.delete_detector,
                 default_timeout=None,
                 client_info=client_info,
             ),
@@ -365,6 +406,99 @@ class AgentAnomalyDetectionServiceTransport(abc.ABC):
                 agent_anomaly_detection_service.ListAgentAnomalyDetectionScopesResponse
             ],
         ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def create_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.CreateDetectorRequest],
+        Union[
+            agent_anomaly_detection_service.Detector,
+            Awaitable[agent_anomaly_detection_service.Detector],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_detectors(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.ListDetectorsRequest],
+        Union[
+            agent_anomaly_detection_service.ListDetectorsResponse,
+            Awaitable[agent_anomaly_detection_service.ListDetectorsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def get_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.GetDetectorRequest],
+        Union[
+            agent_anomaly_detection_service.Detector,
+            Awaitable[agent_anomaly_detection_service.Detector],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def list_detector_revisions(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.ListDetectorRevisionsRequest],
+        Union[
+            agent_anomaly_detection_service.ListDetectorRevisionsResponse,
+            Awaitable[agent_anomaly_detection_service.ListDetectorRevisionsResponse],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def update_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.UpdateDetectorRequest],
+        Union[
+            agent_anomaly_detection_service.Detector,
+            Awaitable[agent_anomaly_detection_service.Detector],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def enable_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.EnableDetectorRequest],
+        Union[
+            agent_anomaly_detection_service.Detector,
+            Awaitable[agent_anomaly_detection_service.Detector],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def disable_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.DisableDetectorRequest],
+        Union[
+            agent_anomaly_detection_service.Detector,
+            Awaitable[agent_anomaly_detection_service.Detector],
+        ],
+    ]:
+        raise NotImplementedError()
+
+    @property
+    def delete_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.DeleteDetectorRequest],
+        Union[empty_pb2.Empty, Awaitable[empty_pb2.Empty]],
     ]:
         raise NotImplementedError()
 

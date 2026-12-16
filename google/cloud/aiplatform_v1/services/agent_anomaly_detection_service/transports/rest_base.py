@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 
 from google.cloud.aiplatform_v1.types import agent_anomaly_detection_service
+import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
 
 
@@ -147,6 +148,23 @@ class _BaseAgentAnomalyDetectionServiceRestTransport(
             ]
             return http_options
 
+    class _BaseCreateDetector:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{parent=projects/*/locations/*}/detectors",
+                    "body": "detector",
+                },
+            ]
+            return http_options
+
     class _BaseDeleteAgentAnomalyDetectionScope:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -163,6 +181,39 @@ class _BaseAgentAnomalyDetectionServiceRestTransport(
             ]
             return http_options
 
+    class _BaseDeleteDetector:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "delete",
+                    "uri": "/v1/{name=projects/*/locations/*/detectors/*}",
+                },
+            ]
+            return http_options
+
+    class _BaseDisableDetector:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{name=projects/*/locations/*/detectors/*}:disable",
+                    "body": "*",
+                },
+            ]
+            return http_options
+
     class _BaseDisableMonitoredAgent:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -175,6 +226,23 @@ class _BaseAgentAnomalyDetectionServiceRestTransport(
                 {
                     "method": "post",
                     "uri": "/v1/{name=projects/*/locations/*/monitoredAgents/*}:disable",
+                    "body": "*",
+                },
+            ]
+            return http_options
+
+    class _BaseEnableDetector:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "post",
+                    "uri": "/v1/{name=projects/*/locations/*/detectors/*}:enable",
                     "body": "*",
                 },
             ]
@@ -245,6 +313,22 @@ class _BaseAgentAnomalyDetectionServiceRestTransport(
             ]
             return http_options
 
+    class _BaseGetDetector:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/detectors/*}",
+                },
+            ]
+            return http_options
+
     class _BaseGetMonitoredAgent:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -309,6 +393,38 @@ class _BaseAgentAnomalyDetectionServiceRestTransport(
             ]
             return http_options
 
+    class _BaseListDetectorRevisions:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{name=projects/*/locations/*/detectors/*}:listRevisions",
+                },
+            ]
+            return http_options
+
+    class _BaseListDetectors:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "get",
+                    "uri": "/v1/{parent=projects/*/locations/*}/detectors",
+                },
+            ]
+            return http_options
+
     class _BaseListMonitoredAgents:
         def __hash__(self):  # pragma: NO COVER
             return NotImplementedError("__hash__ must be implemented.")
@@ -321,6 +437,23 @@ class _BaseAgentAnomalyDetectionServiceRestTransport(
                 {
                     "method": "get",
                     "uri": "/v1/{parent=projects/*/locations/*}/monitoredAgents",
+                },
+            ]
+            return http_options
+
+    class _BaseUpdateDetector:
+        def __hash__(self):  # pragma: NO COVER
+            return NotImplementedError("__hash__ must be implemented.")
+
+        __REQUIRED_FIELDS_DEFAULT_VALUES: Dict[str, Any] = {}
+
+        @staticmethod
+        def _get_http_options():
+            http_options: List[Dict[str, str]] = [
+                {
+                    "method": "patch",
+                    "uri": "/v1/{detector.name=projects/*/locations/*/detectors/*}",
+                    "body": "detector",
                 },
             ]
             return http_options
