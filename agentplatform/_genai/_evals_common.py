@@ -4146,8 +4146,8 @@ def _get_aggregated_metrics(
 ) -> list[types.AggregatedMetricResult]:
     """Converts the summary metrics of an evaluation run.
 
-    The Harbor metrics of each candidate come first, sorted by candidate. The
-    other metrics follow, sorted by metric name. `eval_items` gives the task
+    The Harbor metrics come first. The other metrics follow. Both groups are
+    sorted by metric name and then by candidate. `eval_items` gives the task
     rewards for the standard deviation of the Harbor metrics.
     """
     if (
@@ -4184,7 +4184,8 @@ def _get_aggregated_metrics(
 
     harbor_rewards = _get_harbor_rewards(eval_items or [], harbor_metrics)
     harbor_results: list[types.AggregatedMetricResult] = []
-    for candidate in sorted(harbor_metrics):
+    # Sorts as the "<candidate>/<metric>" names of the other metrics.
+    for candidate in sorted(harbor_metrics, key=lambda candidate: f"{candidate}/"):
         harbor_results.extend(
             _get_harbor_aggregated_metrics(
                 harbor_metrics[candidate].get(_evals_constant.HARBOR_SUMMARY_METRIC),
@@ -4194,6 +4195,7 @@ def _get_aggregated_metrics(
                 harbor_rewards.get(candidate, []),
             )
         )
+    harbor_results.sort(key=lambda result: result.metric_name)
     return harbor_results + [
         types.AggregatedMetricResult(
             metric_name=name.split("/")[-1],
@@ -4218,7 +4220,11 @@ def _get_eval_case_result_from_eval_item(
         for candidate_result in eval_item.evaluation_response.candidate_results:
             # The item error is generic when a candidate has its own error, for
             # example a Harbor verifier failure.
-            error = candidate_result.error or eval_item.error
+            error = (
+                candidate_result.error
+                if candidate_result.error and candidate_result.error.message
+                else eval_item.error
+            )
             metric_name = (
                 _get_result_metric_name(candidate_result.metric)
                 if is_harbor_item

@@ -15986,6 +15986,46 @@ class TestGetEvaluationRun:
             ),
         ]
 
+    def test_get_evaluation_run_sorts_harbor_metrics_by_name_then_candidate(self):
+        summary_metrics = self._get_summary_metrics(
+            {
+                "agent-b/harbor": {"correctness": 0.3, "reward": 0.4},
+                "agent-b/harbor_failed_items": 0,
+                "agent-a/harbor": {"correctness": 0.1, "reward": 0.2},
+                "agent-a/harbor_failed_items": 0,
+            }
+        )
+
+        assert [
+            (metric.metric_name, metric.mean_score) for metric in summary_metrics
+        ] == [
+            ("harbor_result/correctness", 0.1),
+            ("harbor_result/correctness", 0.3),
+            ("harbor_result/reward", 0.2),
+            ("harbor_result/reward", 0.4),
+        ]
+
+    def test_get_evaluation_run_lists_candidates_in_same_order_for_all_metrics(self):
+        summary_metrics = self._get_summary_metrics(
+            {
+                "agent/harbor": {"mean": 0.1},
+                "agent/harbor_failed_items": 0,
+                "agent/general_quality_v1/AVERAGE": 0.1,
+                "agent-v2/harbor": {"mean": 0.2},
+                "agent-v2/harbor_failed_items": 0,
+                "agent-v2/general_quality_v1/AVERAGE": 0.2,
+            }
+        )
+
+        assert [
+            (metric.metric_name, metric.mean_score) for metric in summary_metrics
+        ] == [
+            ("harbor_result", 0.2),
+            ("harbor_result", 0.1),
+            ("general_quality_v1", 0.2),
+            ("general_quality_v1", 0.1),
+        ]
+
     def test_get_evaluation_run_shows_harbor_failed_items_without_dataset_metric(
         self,
     ):
@@ -16387,6 +16427,29 @@ class TestGetEvaluationRun:
 
         assert metric_results["harbor_result/reward"].error_message == (
             "Evaluation failed."
+        )
+
+    @pytest.mark.parametrize("candidate_error", [{}, {"code": 4}])
+    def test_get_evaluation_run_shows_item_error_message_without_candidate_message(
+        self, candidate_error
+    ):
+        metric_results = self._get_case_metric_results(
+            {
+                "candidateResults": [
+                    {
+                        "candidate": "coding-agent",
+                        "metric": "harbor",
+                        "error": candidate_error,
+                    }
+                ],
+                "request": {"candidateResponses": [{"candidate": "coding-agent"}]},
+                "harborTask": _HARBOR_TASK,
+            },
+            error={"code": 9, "message": "All candidates have errors."},
+        )
+
+        assert metric_results["harbor_result"].error_message == (
+            "All candidates have errors."
         )
 
 
