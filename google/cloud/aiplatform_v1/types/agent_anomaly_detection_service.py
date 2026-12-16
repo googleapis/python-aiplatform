@@ -20,7 +20,8 @@ from typing import MutableMapping, MutableSequence
 import proto  # type: ignore
 
 from google.cloud.aiplatform_v1.types import encryption_spec as gca_encryption_spec
-from google.cloud.aiplatform_v1.types import operation
+from google.cloud.aiplatform_v1.types import operation as gca_operation
+import google.protobuf.field_mask_pb2 as field_mask_pb2  # type: ignore
 import google.protobuf.timestamp_pb2 as timestamp_pb2  # type: ignore
 
 
@@ -39,6 +40,18 @@ __protobuf__ = proto.module(
         "DeleteAgentAnomalyDetectionScopeOperationMetadata",
         "ListAgentAnomalyDetectionScopesRequest",
         "ListAgentAnomalyDetectionScopesResponse",
+        "Detector",
+        "CustomDetectorConfig",
+        "CreateDetectorRequest",
+        "ListDetectorsRequest",
+        "ListDetectorsResponse",
+        "GetDetectorRequest",
+        "ListDetectorRevisionsRequest",
+        "ListDetectorRevisionsResponse",
+        "UpdateDetectorRequest",
+        "EnableDetectorRequest",
+        "DisableDetectorRequest",
+        "DeleteDetectorRequest",
         "GetMonitoredAgentRequest",
         "ListMonitoredAgentsRequest",
         "ListMonitoredAgentsResponse",
@@ -475,10 +488,10 @@ class CreateAgentAnomalyDetectionScopeOperationMetadata(proto.Message):
             The time the operation was completed.
     """
 
-    generic_metadata: operation.GenericOperationMetadata = proto.Field(
+    generic_metadata: gca_operation.GenericOperationMetadata = proto.Field(
         proto.MESSAGE,
         number=1,
-        message=operation.GenericOperationMetadata,
+        message=gca_operation.GenericOperationMetadata,
     )
     done_time: timestamp_pb2.Timestamp = proto.Field(
         proto.MESSAGE,
@@ -532,10 +545,10 @@ class DeleteAgentAnomalyDetectionScopeOperationMetadata(proto.Message):
             The time the operation was completed.
     """
 
-    generic_metadata: operation.GenericOperationMetadata = proto.Field(
+    generic_metadata: gca_operation.GenericOperationMetadata = proto.Field(
         proto.MESSAGE,
         number=1,
-        message=operation.GenericOperationMetadata,
+        message=gca_operation.GenericOperationMetadata,
     )
     done_time: timestamp_pb2.Timestamp = proto.Field(
         proto.MESSAGE,
@@ -604,6 +617,657 @@ class ListAgentAnomalyDetectionScopesResponse(proto.Message):
     next_page_token: str = proto.Field(
         proto.STRING,
         number=2,
+    )
+
+
+class Detector(proto.Message):
+    r"""Represents a security rule or LLM-as-a-judge entity that
+    scans agent interactions for anomalies.
+
+    Attributes:
+        name (str):
+            Identifier. The resource name of the detector. Format:
+            ``projects/{project}/locations/{location}/detectors/{detector}``
+        display_name (str):
+            Optional. The human-readable name of the
+            detector. Example: "Large refund issued".
+        description (str):
+            Optional. A description of what the detector
+            scans for.
+        custom_detector_config (google.cloud.aiplatform_v1.types.CustomDetectorConfig):
+            Optional. The detection logic for a
+            customer-defined detector. Unset on
+            Google-managed detectors, whose logic is not
+            customer visible.
+        state (google.cloud.aiplatform_v1.types.Detector.State):
+            Output only. The state of the detector. Only
+            an ACTIVE detector scans.
+        revision_id (str):
+            Output only. The revision id of the
+            configuration in this response.
+        revision_create_time (google.protobuf.timestamp_pb2.Timestamp):
+            Output only. When this revision was created.
+        selected_revision_id (str):
+            Output only. The revision that runs when this detector is
+            ACTIVE. Set whatever the state, because the selected
+            revision is kept through a disable. May differ from
+            ``revision_id``: an edit creates a new revision without
+            changing the selected revision, so
+            ``revision_id != selected_revision_id`` means this detector
+            has an unpublished edit that is not yet running. Call
+            ``EnableDetector`` to publish the latest revision.
+    """
+
+    class State(proto.Enum):
+        r"""State of the detector.
+        Additional values may be added in the future.
+
+        Values:
+            STATE_UNSPECIFIED (0):
+                Unspecified state.
+            ACTIVE (1):
+                The detector is active and scanning.
+            DISABLED (2):
+                The detector is turned off.
+        """
+
+        STATE_UNSPECIFIED = 0
+        ACTIVE = 1
+        DISABLED = 2
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    display_name: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    description: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+    custom_detector_config: "CustomDetectorConfig" = proto.Field(
+        proto.MESSAGE,
+        number=4,
+        message="CustomDetectorConfig",
+    )
+    state: State = proto.Field(
+        proto.ENUM,
+        number=5,
+        enum=State,
+    )
+    revision_id: str = proto.Field(
+        proto.STRING,
+        number=6,
+    )
+    revision_create_time: timestamp_pb2.Timestamp = proto.Field(
+        proto.MESSAGE,
+        number=7,
+        message=timestamp_pb2.Timestamp,
+    )
+    selected_revision_id: str = proto.Field(
+        proto.STRING,
+        number=8,
+    )
+
+
+class CustomDetectorConfig(proto.Message):
+    r"""The detection logic of a customer-defined detector:
+    deterministic Filters, an LLM-evaluated AnomalyAnalysis, or
+    both. At least one must be set.
+
+    Attributes:
+        filters (MutableSequence[google.cloud.aiplatform_v1.types.CustomDetectorConfig.Filter]):
+            Optional. Deterministic predicates a session
+            must satisfy. At most five.
+        filter_combination (str):
+            Optional. How the entries in ``filters`` combine, as a join
+            over their 1-based positions, for example "1 AND 2" or "1 OR
+            2 OR 3". The operators are uppercase "AND" and "OR", and
+            each level uses only one of them. To combine both, put one
+            inside parentheses, as in "(1 AND 2) OR 3". Parentheses nest
+            at most one level, and every filter must appear. Required
+            when ``filters`` holds more than one entry, and validated
+            whenever set.
+        anomaly_analysis (google.cloud.aiplatform_v1.types.CustomDetectorConfig.AnomalyAnalysis):
+            Optional. The anomaly criterion evaluated by
+            an LLM against the sessions the filters
+            admitted, or against every session when no
+            filter is set.
+    """
+
+    class Filter(proto.Message):
+        r"""One deterministic predicate over a session:
+        ``(field, operation, value)``. A config may carry several;
+        ``CustomDetectorConfig.filter_combination`` says how they join.
+
+        Attributes:
+            field (google.cloud.aiplatform_v1.types.CustomDetectorConfig.Filter.Field):
+                Required. What the filter observes.
+            operation (google.cloud.aiplatform_v1.types.CustomDetectorConfig.Filter.Operation):
+                Required. How ``field`` is compared against ``value``.
+            value (google.cloud.aiplatform_v1.types.CustomDetectorConfig.Filter.Value):
+                Required. The literal compared against ``field``.
+            data_type (google.cloud.aiplatform_v1.types.CustomDetectorConfig.Filter.DataType):
+                Optional. How to interpret the field and value. Required for
+                TOOL_CALL_ARGS and TOOL_CALL_RESPONSE, whose underlying
+                values are untyped; must be unset for every other field
+                type, whose type the field itself determines.
+        """
+
+        class DataType(proto.Enum):
+            r"""How both sides are interpreted before the operation is
+            applied. Additional values may be added in the future.
+
+            Values:
+                DATA_TYPE_UNSPECIFIED (0):
+                    Unspecified data type.
+                STRING (1):
+                    Compare as strings.
+                NUMBER (2):
+                    Compare as numbers.
+                BOOL (3):
+                    Compare as booleans.
+            """
+
+            DATA_TYPE_UNSPECIFIED = 0
+            STRING = 1
+            NUMBER = 2
+            BOOL = 3
+
+        class Operation(proto.Message):
+            r"""How the field is compared against the value.
+
+            Attributes:
+                type_ (google.cloud.aiplatform_v1.types.CustomDetectorConfig.Filter.Operation.Type):
+                    Required. The comparison to apply.
+            """
+
+            class Type(proto.Enum):
+                r"""The comparison to apply.
+                Additional values may be added in the future.
+
+                Values:
+                    TYPE_UNSPECIFIED (0):
+                        Unspecified operation.
+                    CONTAINS (1):
+                        The field contains the value as a substring.
+                    NOT_CONTAINS (2):
+                        The field does not contain the value as a
+                        substring.
+                    MATCH_REGEX (3):
+                        The field matches the value interpreted as an
+                        RE2 regular expression.
+                    GREATER_THAN (4):
+                        The field is greater than the value.
+                    GREATER_THAN_OR_EQUALS (5):
+                        The field is greater than or equal to the
+                        value.
+                    LESS_THAN (6):
+                        The field is less than the value.
+                    LESS_THAN_OR_EQUALS (7):
+                        The field is less than or equal to the value.
+                    EQUALS (8):
+                        The field equals the value.
+                    NOT_EQUALS (9):
+                        The field does not equal the value.
+                """
+
+                TYPE_UNSPECIFIED = 0
+                CONTAINS = 1
+                NOT_CONTAINS = 2
+                MATCH_REGEX = 3
+                GREATER_THAN = 4
+                GREATER_THAN_OR_EQUALS = 5
+                LESS_THAN = 6
+                LESS_THAN_OR_EQUALS = 7
+                EQUALS = 8
+                NOT_EQUALS = 9
+
+            type_: "CustomDetectorConfig.Filter.Operation.Type" = proto.Field(
+                proto.ENUM,
+                number=1,
+                enum="CustomDetectorConfig.Filter.Operation.Type",
+            )
+
+        class Value(proto.Message):
+            r"""The literal compared against the field.
+
+            Attributes:
+                literal (str):
+                    Required. The literal, always carried as a string.
+                    ``Field.Type`` determines how it is interpreted, except for
+                    TOOL_CALL_ARGS and TOOL_CALL_RESPONSE, where
+                    ``Filter.data_type`` does.
+            """
+
+            literal: str = proto.Field(
+                proto.STRING,
+                number=1,
+            )
+
+        class Field(proto.Message):
+            r"""What the filter observes.
+
+            Attributes:
+                type_ (google.cloud.aiplatform_v1.types.CustomDetectorConfig.Filter.Field.Type):
+                    Required. The observable property.
+                qualifiers (google.cloud.aiplatform_v1.types.CustomDetectorConfig.Filter.Field.Qualifiers):
+                    Optional. Additional context for ``type``.
+            """
+
+            class Type(proto.Enum):
+                r"""The observable property. A "turn" below means an invocation
+                that carried a user prompt, not a message in the conversation
+                history.
+
+                Additional values may be added in the future.
+
+                Values:
+                    TYPE_UNSPECIFIED (0):
+                        Unspecified field type.
+                    USER_PROMPT_TEXT (1):
+                        The text of a user prompt in the session.
+                    USER_PROMPT_LENGTH_CHARS (2):
+                        The length in characters of a user prompt in
+                        the session.
+                    USER_PROMPT_TURN_COUNT (3):
+                        The number of user-prompt turns in the
+                        session.
+                    LLM_RESPONSE_TEXT (4):
+                        The text of a final model response in the
+                        session.
+                    LLM_RESPONSE_LENGTH_CHARS (5):
+                        The length in characters of a final model
+                        response in the session.
+                    LLM_RESPONSE_TURN_COUNT (6):
+                        The number of model-response turns in the
+                        session.
+                    TOOL_CALL_COUNT (7):
+                        The number of calls to a given tool in the session. Requires
+                        ``qualifiers.tool_name``.
+                    TOOL_CALL_ARGS (8):
+                        The value of a named argument to a named tool call. Requires
+                        ``qualifiers.tool_name`` and
+                        ``qualifiers.tool_parameter_name``, and ``data_type``.
+                    TOOL_CALL_RESPONSE (9):
+                        The response returned by a named tool call. Requires
+                        ``qualifiers.tool_name`` and ``data_type``.
+                    ERROR_COUNT (10):
+                        The number of errors recorded anywhere in the
+                        session.
+                    AGENT_ID (11):
+                        The agent the session ran against, in the format of
+                        [AgentResource.agent][google.cloud.aiplatform.v1.AgentResource.agent].
+                """
+
+                TYPE_UNSPECIFIED = 0
+                USER_PROMPT_TEXT = 1
+                USER_PROMPT_LENGTH_CHARS = 2
+                USER_PROMPT_TURN_COUNT = 3
+                LLM_RESPONSE_TEXT = 4
+                LLM_RESPONSE_LENGTH_CHARS = 5
+                LLM_RESPONSE_TURN_COUNT = 6
+                TOOL_CALL_COUNT = 7
+                TOOL_CALL_ARGS = 8
+                TOOL_CALL_RESPONSE = 9
+                ERROR_COUNT = 10
+                AGENT_ID = 11
+
+            class Qualifiers(proto.Message):
+                r"""Additional context for a field type. One shared message covers every
+                type; which members are required, optional, or rejected depends on
+                ``type``, and is validated on write.
+
+                Attributes:
+                    tool_name (str):
+                        Optional. The tool this field refers to. Required for
+                        TOOL_CALL_COUNT, TOOL_CALL_ARGS and TOOL_CALL_RESPONSE;
+                        enforced on write.
+                    tool_parameter_name (str):
+                        Optional. The tool parameter whose argument this field
+                        refers to. Required for TOOL_CALL_ARGS; enforced on write.
+                """
+
+                tool_name: str = proto.Field(
+                    proto.STRING,
+                    number=1,
+                )
+                tool_parameter_name: str = proto.Field(
+                    proto.STRING,
+                    number=2,
+                )
+
+            type_: "CustomDetectorConfig.Filter.Field.Type" = proto.Field(
+                proto.ENUM,
+                number=1,
+                enum="CustomDetectorConfig.Filter.Field.Type",
+            )
+            qualifiers: "CustomDetectorConfig.Filter.Field.Qualifiers" = proto.Field(
+                proto.MESSAGE,
+                number=2,
+                message="CustomDetectorConfig.Filter.Field.Qualifiers",
+            )
+
+        field: "CustomDetectorConfig.Filter.Field" = proto.Field(
+            proto.MESSAGE,
+            number=1,
+            message="CustomDetectorConfig.Filter.Field",
+        )
+        operation: "CustomDetectorConfig.Filter.Operation" = proto.Field(
+            proto.MESSAGE,
+            number=2,
+            message="CustomDetectorConfig.Filter.Operation",
+        )
+        value: "CustomDetectorConfig.Filter.Value" = proto.Field(
+            proto.MESSAGE,
+            number=3,
+            message="CustomDetectorConfig.Filter.Value",
+        )
+        data_type: "CustomDetectorConfig.Filter.DataType" = proto.Field(
+            proto.ENUM,
+            number=4,
+            enum="CustomDetectorConfig.Filter.DataType",
+        )
+
+    class AnomalyAnalysis(proto.Message):
+        r"""A customer-authored description of the anomaly to detect,
+        evaluated by an LLM.
+
+        Attributes:
+            prompt (str):
+                Required. What the detector should flag,
+                written as a description of the anomaly rather
+                than as instructions to the model. Evaluated
+                against each session's transcript.
+        """
+
+        prompt: str = proto.Field(
+            proto.STRING,
+            number=1,
+        )
+
+    filters: MutableSequence[Filter] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message=Filter,
+    )
+    filter_combination: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+    anomaly_analysis: AnomalyAnalysis = proto.Field(
+        proto.MESSAGE,
+        number=3,
+        message=AnomalyAnalysis,
+    )
+
+
+class CreateDetectorRequest(proto.Message):
+    r"""Request message for
+    [AgentAnomalyDetectionService.CreateDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.CreateDetector].
+
+    Attributes:
+        parent (str):
+            Required. The resource name of the Location to create the
+            Detector in. Format:
+            ``projects/{project}/locations/{location}``
+        detector (google.cloud.aiplatform_v1.types.Detector):
+            Required. The Detector to create.
+        detector_id (str):
+            Optional. The ID to use for the Detector, which becomes the
+            final component of its resource name. Must match
+            ``^[a-z]([a-z0-9-]{0,61}[a-z0-9])?$``. If omitted, the
+            server generates one.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    detector: "Detector" = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message="Detector",
+    )
+    detector_id: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class ListDetectorsRequest(proto.Message):
+    r"""Request message for
+    [AgentAnomalyDetectionService.ListDetectors][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.ListDetectors].
+
+    Attributes:
+        parent (str):
+            Required. The resource name of the Location to list the
+            detectors from. Format:
+            ``projects/{project}/locations/{location}``
+        page_size (int):
+            Optional. The maximum number of detectors to
+            return. The maximum value is 100; values above
+            100 will be coerced to 100. If unspecified, at
+            most 10 detectors will be returned.
+        page_token (str):
+            Optional. A page token, received from a previous
+            ``ListDetectors`` call. Provide this to retrieve the
+            subsequent page.
+
+            When paginating, all other parameters provided to
+            ``ListDetectors`` must match the call that provided the page
+            token.
+    """
+
+    parent: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=2,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class ListDetectorsResponse(proto.Message):
+    r"""Response message for
+    [AgentAnomalyDetectionService.ListDetectors][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.ListDetectors].
+
+    Attributes:
+        detectors (MutableSequence[google.cloud.aiplatform_v1.types.Detector]):
+            The list of detectors.
+        next_page_token (str):
+            A token to retrieve the next page of results.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    detectors: MutableSequence["Detector"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="Detector",
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class GetDetectorRequest(proto.Message):
+    r"""Request message for
+    [AgentAnomalyDetectionService.GetDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.GetDetector].
+
+    Attributes:
+        name (str):
+            Required. The resource name of the detector. Format:
+            ``projects/{project}/locations/{location}/detectors/{detector}``
+        revision_id (str):
+            Optional. Return the detector as configured
+            at this revision. Unset returns the latest
+            revision.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    revision_id: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class ListDetectorRevisionsRequest(proto.Message):
+    r"""Request message for
+    [AgentAnomalyDetectionService.ListDetectorRevisions][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.ListDetectorRevisions].
+
+    Attributes:
+        name (str):
+            Required. The detector whose revisions to list. Format:
+            ``projects/{project}/locations/{location}/detectors/{detector}``
+        page_size (int):
+            Optional. The maximum number of revisions to
+            return. The maximum value is 100; values above
+            100 will be coerced to 100. If unspecified, at
+            most 10 revisions will be returned.
+        page_token (str):
+            Optional. A page token, received from a previous
+            ``ListDetectorRevisions`` call. Provide this to retrieve the
+            subsequent page.
+
+            When paginating, ``name`` must match the call that provided
+            the page token.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    page_size: int = proto.Field(
+        proto.INT32,
+        number=2,
+    )
+    page_token: str = proto.Field(
+        proto.STRING,
+        number=3,
+    )
+
+
+class ListDetectorRevisionsResponse(proto.Message):
+    r"""Response message for
+    [AgentAnomalyDetectionService.ListDetectorRevisions][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.ListDetectorRevisions].
+
+    Attributes:
+        detectors (MutableSequence[google.cloud.aiplatform_v1.types.Detector]):
+            The detector as configured at each revision,
+            newest first.
+        next_page_token (str):
+            A token to retrieve the next page of results.
+    """
+
+    @property
+    def raw_page(self):
+        return self
+
+    detectors: MutableSequence["Detector"] = proto.RepeatedField(
+        proto.MESSAGE,
+        number=1,
+        message="Detector",
+    )
+    next_page_token: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class UpdateDetectorRequest(proto.Message):
+    r"""Request message for
+    [AgentAnomalyDetectionService.UpdateDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.UpdateDetector].
+
+    Attributes:
+        detector (google.cloud.aiplatform_v1.types.Detector):
+            Required. The detector resource to update.
+        update_mask (google.protobuf.field_mask_pb2.FieldMask):
+            Optional. The list of fields to update. Supported paths are
+            ``display_name``, ``description`` and
+            ``custom_detector_config``. ``name`` and ``state`` are
+            ignored if named; any other path is rejected with
+            INVALID_ARGUMENT.
+    """
+
+    detector: "Detector" = proto.Field(
+        proto.MESSAGE,
+        number=1,
+        message="Detector",
+    )
+    update_mask: field_mask_pb2.FieldMask = proto.Field(
+        proto.MESSAGE,
+        number=2,
+        message=field_mask_pb2.FieldMask,
+    )
+
+
+class EnableDetectorRequest(proto.Message):
+    r"""Request message for
+    [AgentAnomalyDetectionService.EnableDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.EnableDetector].
+
+    Attributes:
+        name (str):
+            Required. The name of the detector to enable. Format:
+            ``projects/{project}/locations/{location}/detectors/{detector}``
+        revision_id (str):
+            Optional. The revision to run. Unset enables
+            the detector's latest revision, which is the
+            common case: publish what I just wrote.
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+    revision_id: str = proto.Field(
+        proto.STRING,
+        number=2,
+    )
+
+
+class DisableDetectorRequest(proto.Message):
+    r"""Request message for
+    [AgentAnomalyDetectionService.DisableDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.DisableDetector].
+
+    Attributes:
+        name (str):
+            Required. The name of the detector to disable. Format:
+            ``projects/{project}/locations/{location}/detectors/{detector}``
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
+    )
+
+
+class DeleteDetectorRequest(proto.Message):
+    r"""Request message for
+    [AgentAnomalyDetectionService.DeleteDetector][google.cloud.aiplatform.v1.AgentAnomalyDetectionService.DeleteDetector].
+
+    Attributes:
+        name (str):
+            Required. The name of the detector to delete. Format:
+            ``projects/{project}/locations/{location}/detectors/{detector}``
+    """
+
+    name: str = proto.Field(
+        proto.STRING,
+        number=1,
     )
 
 
@@ -736,10 +1400,10 @@ class EnableMonitoredAgentOperationMetadata(proto.Message):
             The operation generic information.
     """
 
-    generic_metadata: operation.GenericOperationMetadata = proto.Field(
+    generic_metadata: gca_operation.GenericOperationMetadata = proto.Field(
         proto.MESSAGE,
         number=1,
-        message=operation.GenericOperationMetadata,
+        message=gca_operation.GenericOperationMetadata,
     )
 
 
@@ -769,10 +1433,10 @@ class DisableMonitoredAgentOperationMetadata(proto.Message):
             The operation generic information.
     """
 
-    generic_metadata: operation.GenericOperationMetadata = proto.Field(
+    generic_metadata: gca_operation.GenericOperationMetadata = proto.Field(
         proto.MESSAGE,
         number=1,
-        message=operation.GenericOperationMetadata,
+        message=gca_operation.GenericOperationMetadata,
     )
 
 
@@ -814,10 +1478,10 @@ class ClearTrainingDataOperationMetadata(proto.Message):
             The time the operation was completed.
     """
 
-    generic_metadata: operation.GenericOperationMetadata = proto.Field(
+    generic_metadata: gca_operation.GenericOperationMetadata = proto.Field(
         proto.MESSAGE,
         number=1,
-        message=operation.GenericOperationMetadata,
+        message=gca_operation.GenericOperationMetadata,
     )
     done_time: timestamp_pb2.Timestamp = proto.Field(
         proto.MESSAGE,
@@ -997,6 +1661,12 @@ class AnalyzedSession(proto.Message):
                 ``AggregateAnalyzedSessionsResponse.summary``, per-agent on
                 ``agent_aggregates`` entries, and page-scoped on
                 ``ListAnalyzedSessionsResponse``.
+            detector_display_names (MutableMapping[str, str]):
+                Output only. The display names of the customer-defined
+                detectors in ``detector_ids``, keyed by detector ID. A
+                detector ID with no entry -- a Google-managed detector, or a
+                customer-defined detector that has since been deleted -- has
+                no display name.
         """
 
         detector_ids: MutableSequence[str] = proto.RepeatedField(
@@ -1011,6 +1681,11 @@ class AnalyzedSession(proto.Message):
         sessions_count: int = proto.Field(
             proto.INT32,
             number=3,
+        )
+        detector_display_names: MutableMapping[str, str] = proto.MapField(
+            proto.STRING,
+            proto.STRING,
+            number=4,
         )
 
     name: str = proto.Field(

@@ -39,6 +39,7 @@ from google.cloud.location import locations_pb2  # type: ignore
 from google.iam.v1 import iam_policy_pb2  # type: ignore
 from google.iam.v1 import policy_pb2  # type: ignore
 from google.longrunning import operations_pb2  # type: ignore
+import google.protobuf.empty_pb2 as empty_pb2  # type: ignore
 from .base import AgentAnomalyDetectionServiceTransport, DEFAULT_CLIENT_INFO
 from .grpc import AgentAnomalyDetectionServiceGrpcTransport
 
@@ -607,6 +608,256 @@ class AgentAnomalyDetectionServiceGrpcAsyncIOTransport(
         return self._stubs["list_agent_anomaly_detection_scopes"]
 
     @property
+    def create_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.CreateDetectorRequest],
+        Awaitable[agent_anomaly_detection_service.Detector],
+    ]:
+        r"""Return a callable for the create detector method over gRPC.
+
+        Creates a new customer-defined Detector. The detector
+        is always created DISABLED; EnableDetector starts it
+        scanning.
+
+        Returns:
+            Callable[[~.CreateDetectorRequest],
+                    Awaitable[~.Detector]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "create_detector" not in self._stubs:
+            self._stubs["create_detector"] = self._logged_channel.unary_unary(
+                "/google.cloud.aiplatform.v1.AgentAnomalyDetectionService/CreateDetector",
+                request_serializer=agent_anomaly_detection_service.CreateDetectorRequest.serialize,
+                response_deserializer=agent_anomaly_detection_service.Detector.deserialize,
+            )
+        return self._stubs["create_detector"]
+
+    @property
+    def list_detectors(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.ListDetectorsRequest],
+        Awaitable[agent_anomaly_detection_service.ListDetectorsResponse],
+    ]:
+        r"""Return a callable for the list detectors method over gRPC.
+
+        Lists the detectors in a Location.
+
+        Returns:
+            Callable[[~.ListDetectorsRequest],
+                    Awaitable[~.ListDetectorsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_detectors" not in self._stubs:
+            self._stubs["list_detectors"] = self._logged_channel.unary_unary(
+                "/google.cloud.aiplatform.v1.AgentAnomalyDetectionService/ListDetectors",
+                request_serializer=agent_anomaly_detection_service.ListDetectorsRequest.serialize,
+                response_deserializer=agent_anomaly_detection_service.ListDetectorsResponse.deserialize,
+            )
+        return self._stubs["list_detectors"]
+
+    @property
+    def get_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.GetDetectorRequest],
+        Awaitable[agent_anomaly_detection_service.Detector],
+    ]:
+        r"""Return a callable for the get detector method over gRPC.
+
+        Gets the details of a specific detector, including
+        its current configuration.
+
+        Returns:
+            Callable[[~.GetDetectorRequest],
+                    Awaitable[~.Detector]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "get_detector" not in self._stubs:
+            self._stubs["get_detector"] = self._logged_channel.unary_unary(
+                "/google.cloud.aiplatform.v1.AgentAnomalyDetectionService/GetDetector",
+                request_serializer=agent_anomaly_detection_service.GetDetectorRequest.serialize,
+                response_deserializer=agent_anomaly_detection_service.Detector.deserialize,
+            )
+        return self._stubs["get_detector"]
+
+    @property
+    def list_detector_revisions(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.ListDetectorRevisionsRequest],
+        Awaitable[agent_anomaly_detection_service.ListDetectorRevisionsResponse],
+    ]:
+        r"""Return a callable for the list detector revisions method over gRPC.
+
+        Lists the revisions of a detector, newest first. Each entry is
+        the detector as configured at one revision, with ``revision_id``
+        and ``revision_create_time`` set. ``state`` and
+        ``selected_revision_id`` are unset: neither is a property of a
+        revision, and GetDetector returns both.
+
+        Returns:
+            Callable[[~.ListDetectorRevisionsRequest],
+                    Awaitable[~.ListDetectorRevisionsResponse]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "list_detector_revisions" not in self._stubs:
+            self._stubs["list_detector_revisions"] = self._logged_channel.unary_unary(
+                "/google.cloud.aiplatform.v1.AgentAnomalyDetectionService/ListDetectorRevisions",
+                request_serializer=agent_anomaly_detection_service.ListDetectorRevisionsRequest.serialize,
+                response_deserializer=agent_anomaly_detection_service.ListDetectorRevisionsResponse.deserialize,
+            )
+        return self._stubs["list_detector_revisions"]
+
+    @property
+    def update_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.UpdateDetectorRequest],
+        Awaitable[agent_anomaly_detection_service.Detector],
+    ]:
+        r"""Return a callable for the update detector method over gRPC.
+
+        Updates an existing detector. A mask covering
+        ``custom_detector_config`` replaces the whole config; ``state``
+        cannot be changed here, use EnableDetector or DisableDetector.
+
+        Returns:
+            Callable[[~.UpdateDetectorRequest],
+                    Awaitable[~.Detector]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "update_detector" not in self._stubs:
+            self._stubs["update_detector"] = self._logged_channel.unary_unary(
+                "/google.cloud.aiplatform.v1.AgentAnomalyDetectionService/UpdateDetector",
+                request_serializer=agent_anomaly_detection_service.UpdateDetectorRequest.serialize,
+                response_deserializer=agent_anomaly_detection_service.Detector.deserialize,
+            )
+        return self._stubs["update_detector"]
+
+    @property
+    def enable_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.EnableDetectorRequest],
+        Awaitable[agent_anomaly_detection_service.Detector],
+    ]:
+        r"""Return a callable for the enable detector method over gRPC.
+
+        Enables a specific detector so that it starts scanning, or
+        updates an already-ACTIVE detector to the requested
+        configuration (see ``EnableDetectorRequest`` for how
+        ``revision_id`` is resolved). Enabling a detector that is
+        already ACTIVE in the requested state succeeds and changes
+        nothing.
+
+        Returns:
+            Callable[[~.EnableDetectorRequest],
+                    Awaitable[~.Detector]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "enable_detector" not in self._stubs:
+            self._stubs["enable_detector"] = self._logged_channel.unary_unary(
+                "/google.cloud.aiplatform.v1.AgentAnomalyDetectionService/EnableDetector",
+                request_serializer=agent_anomaly_detection_service.EnableDetectorRequest.serialize,
+                response_deserializer=agent_anomaly_detection_service.Detector.deserialize,
+            )
+        return self._stubs["enable_detector"]
+
+    @property
+    def disable_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.DisableDetectorRequest],
+        Awaitable[agent_anomaly_detection_service.Detector],
+    ]:
+        r"""Return a callable for the disable detector method over gRPC.
+
+        Disables a specific detector, so that it stops
+        scanning. Disabling an already-DISABLED detector
+        succeeds and changes nothing. The detector's config and
+        history survive; only DeleteDetector removes a detector.
+
+        Returns:
+            Callable[[~.DisableDetectorRequest],
+                    Awaitable[~.Detector]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "disable_detector" not in self._stubs:
+            self._stubs["disable_detector"] = self._logged_channel.unary_unary(
+                "/google.cloud.aiplatform.v1.AgentAnomalyDetectionService/DisableDetector",
+                request_serializer=agent_anomaly_detection_service.DisableDetectorRequest.serialize,
+                response_deserializer=agent_anomaly_detection_service.Detector.deserialize,
+            )
+        return self._stubs["disable_detector"]
+
+    @property
+    def delete_detector(
+        self,
+    ) -> Callable[
+        [agent_anomaly_detection_service.DeleteDetectorRequest],
+        Awaitable[empty_pb2.Empty],
+    ]:
+        r"""Return a callable for the delete detector method over gRPC.
+
+        Deletes a specific detector. Hard and irreversible:
+        the detector is gone from every read path at once.
+
+        Returns:
+            Callable[[~.DeleteDetectorRequest],
+                    Awaitable[~.Empty]]:
+                A function that, when called, will call the underlying RPC
+                on the server.
+        """
+        # Generate a "stub function" on-the-fly which will actually make
+        # the request.
+        # gRPC handles serialization and deserialization, so we just need
+        # to pass in the functions for each.
+        if "delete_detector" not in self._stubs:
+            self._stubs["delete_detector"] = self._logged_channel.unary_unary(
+                "/google.cloud.aiplatform.v1.AgentAnomalyDetectionService/DeleteDetector",
+                request_serializer=agent_anomaly_detection_service.DeleteDetectorRequest.serialize,
+                response_deserializer=empty_pb2.Empty.FromString,
+            )
+        return self._stubs["delete_detector"]
+
+    @property
     def list_analyzed_sessions(
         self,
     ) -> Callable[
@@ -839,6 +1090,46 @@ class AgentAnomalyDetectionServiceGrpcAsyncIOTransport(
             ),
             self.list_agent_anomaly_detection_scopes: self._wrap_method(
                 self.list_agent_anomaly_detection_scopes,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.create_detector: self._wrap_method(
+                self.create_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_detectors: self._wrap_method(
+                self.list_detectors,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.get_detector: self._wrap_method(
+                self.get_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.list_detector_revisions: self._wrap_method(
+                self.list_detector_revisions,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.update_detector: self._wrap_method(
+                self.update_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.enable_detector: self._wrap_method(
+                self.enable_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.disable_detector: self._wrap_method(
+                self.disable_detector,
+                default_timeout=None,
+                client_info=client_info,
+            ),
+            self.delete_detector: self._wrap_method(
+                self.delete_detector,
                 default_timeout=None,
                 client_info=client_info,
             ),

@@ -393,6 +393,335 @@ class ListAgentAnomalyDetectionScopesAsyncPager:
         return "{0}<{1!r}>".format(self.__class__.__name__, self._response)
 
 
+class ListDetectorsPager:
+    """A pager for iterating through ``list_detectors`` requests.
+
+    This class thinly wraps an initial
+    :class:`google.cloud.aiplatform_v1.types.ListDetectorsResponse` object, and
+    provides an ``__iter__`` method to iterate through its
+    ``detectors`` field.
+
+    If there are more pages, the ``__iter__`` method will make additional
+    ``ListDetectors`` requests and continue to iterate
+    through the ``detectors`` field on the
+    corresponding responses.
+
+    All the usual :class:`google.cloud.aiplatform_v1.types.ListDetectorsResponse`
+    attributes are available on the pager. If multiple requests are made, only
+    the most recent response is retained, and thus used for attribute lookup.
+    """
+
+    def __init__(
+        self,
+        method: Callable[..., agent_anomaly_detection_service.ListDetectorsResponse],
+        request: agent_anomaly_detection_service.ListDetectorsRequest,
+        response: agent_anomaly_detection_service.ListDetectorsResponse,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = ()
+    ):
+        """Instantiate the pager.
+
+        Args:
+            method (Callable): The method that was originally called, and
+                which instantiated this pager.
+            request (google.cloud.aiplatform_v1.types.ListDetectorsRequest):
+                The initial request object.
+            response (google.cloud.aiplatform_v1.types.ListDetectorsResponse):
+                The initial response object.
+            retry (google.api_core.retry.Retry): Designation of what errors,
+                if any, should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        """
+        self._method = method
+        self._request = agent_anomaly_detection_service.ListDetectorsRequest(request)
+        self._response = response
+        self._retry = retry
+        self._timeout = timeout
+        self._metadata = metadata
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._response, name)
+
+    @property
+    def pages(self) -> Iterator[agent_anomaly_detection_service.ListDetectorsResponse]:
+        yield self._response
+        while self._response.next_page_token:
+            self._request.page_token = self._response.next_page_token
+            self._response = self._method(
+                self._request,
+                retry=self._retry,
+                timeout=self._timeout,
+                metadata=self._metadata,
+            )
+            yield self._response
+
+    def __iter__(self) -> Iterator[agent_anomaly_detection_service.Detector]:
+        for page in self.pages:
+            yield from page.detectors
+
+    def __repr__(self) -> str:
+        return "{0}<{1!r}>".format(self.__class__.__name__, self._response)
+
+
+class ListDetectorsAsyncPager:
+    """A pager for iterating through ``list_detectors`` requests.
+
+    This class thinly wraps an initial
+    :class:`google.cloud.aiplatform_v1.types.ListDetectorsResponse` object, and
+    provides an ``__aiter__`` method to iterate through its
+    ``detectors`` field.
+
+    If there are more pages, the ``__aiter__`` method will make additional
+    ``ListDetectors`` requests and continue to iterate
+    through the ``detectors`` field on the
+    corresponding responses.
+
+    All the usual :class:`google.cloud.aiplatform_v1.types.ListDetectorsResponse`
+    attributes are available on the pager. If multiple requests are made, only
+    the most recent response is retained, and thus used for attribute lookup.
+    """
+
+    def __init__(
+        self,
+        method: Callable[
+            ..., Awaitable[agent_anomaly_detection_service.ListDetectorsResponse]
+        ],
+        request: agent_anomaly_detection_service.ListDetectorsRequest,
+        response: agent_anomaly_detection_service.ListDetectorsResponse,
+        *,
+        retry: OptionalAsyncRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = ()
+    ):
+        """Instantiates the pager.
+
+        Args:
+            method (Callable): The method that was originally called, and
+                which instantiated this pager.
+            request (google.cloud.aiplatform_v1.types.ListDetectorsRequest):
+                The initial request object.
+            response (google.cloud.aiplatform_v1.types.ListDetectorsResponse):
+                The initial response object.
+            retry (google.api_core.retry.AsyncRetry): Designation of what errors,
+                if any, should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        """
+        self._method = method
+        self._request = agent_anomaly_detection_service.ListDetectorsRequest(request)
+        self._response = response
+        self._retry = retry
+        self._timeout = timeout
+        self._metadata = metadata
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._response, name)
+
+    @property
+    async def pages(
+        self,
+    ) -> AsyncIterator[agent_anomaly_detection_service.ListDetectorsResponse]:
+        yield self._response
+        while self._response.next_page_token:
+            self._request.page_token = self._response.next_page_token
+            self._response = await self._method(
+                self._request,
+                retry=self._retry,
+                timeout=self._timeout,
+                metadata=self._metadata,
+            )
+            yield self._response
+
+    def __aiter__(self) -> AsyncIterator[agent_anomaly_detection_service.Detector]:
+        async def async_generator():
+            async for page in self.pages:
+                for response in page.detectors:
+                    yield response
+
+        return async_generator()
+
+    def __repr__(self) -> str:
+        return "{0}<{1!r}>".format(self.__class__.__name__, self._response)
+
+
+class ListDetectorRevisionsPager:
+    """A pager for iterating through ``list_detector_revisions`` requests.
+
+    This class thinly wraps an initial
+    :class:`google.cloud.aiplatform_v1.types.ListDetectorRevisionsResponse` object, and
+    provides an ``__iter__`` method to iterate through its
+    ``detectors`` field.
+
+    If there are more pages, the ``__iter__`` method will make additional
+    ``ListDetectorRevisions`` requests and continue to iterate
+    through the ``detectors`` field on the
+    corresponding responses.
+
+    All the usual :class:`google.cloud.aiplatform_v1.types.ListDetectorRevisionsResponse`
+    attributes are available on the pager. If multiple requests are made, only
+    the most recent response is retained, and thus used for attribute lookup.
+    """
+
+    def __init__(
+        self,
+        method: Callable[
+            ..., agent_anomaly_detection_service.ListDetectorRevisionsResponse
+        ],
+        request: agent_anomaly_detection_service.ListDetectorRevisionsRequest,
+        response: agent_anomaly_detection_service.ListDetectorRevisionsResponse,
+        *,
+        retry: OptionalRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = ()
+    ):
+        """Instantiate the pager.
+
+        Args:
+            method (Callable): The method that was originally called, and
+                which instantiated this pager.
+            request (google.cloud.aiplatform_v1.types.ListDetectorRevisionsRequest):
+                The initial request object.
+            response (google.cloud.aiplatform_v1.types.ListDetectorRevisionsResponse):
+                The initial response object.
+            retry (google.api_core.retry.Retry): Designation of what errors,
+                if any, should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        """
+        self._method = method
+        self._request = agent_anomaly_detection_service.ListDetectorRevisionsRequest(
+            request
+        )
+        self._response = response
+        self._retry = retry
+        self._timeout = timeout
+        self._metadata = metadata
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._response, name)
+
+    @property
+    def pages(
+        self,
+    ) -> Iterator[agent_anomaly_detection_service.ListDetectorRevisionsResponse]:
+        yield self._response
+        while self._response.next_page_token:
+            self._request.page_token = self._response.next_page_token
+            self._response = self._method(
+                self._request,
+                retry=self._retry,
+                timeout=self._timeout,
+                metadata=self._metadata,
+            )
+            yield self._response
+
+    def __iter__(self) -> Iterator[agent_anomaly_detection_service.Detector]:
+        for page in self.pages:
+            yield from page.detectors
+
+    def __repr__(self) -> str:
+        return "{0}<{1!r}>".format(self.__class__.__name__, self._response)
+
+
+class ListDetectorRevisionsAsyncPager:
+    """A pager for iterating through ``list_detector_revisions`` requests.
+
+    This class thinly wraps an initial
+    :class:`google.cloud.aiplatform_v1.types.ListDetectorRevisionsResponse` object, and
+    provides an ``__aiter__`` method to iterate through its
+    ``detectors`` field.
+
+    If there are more pages, the ``__aiter__`` method will make additional
+    ``ListDetectorRevisions`` requests and continue to iterate
+    through the ``detectors`` field on the
+    corresponding responses.
+
+    All the usual :class:`google.cloud.aiplatform_v1.types.ListDetectorRevisionsResponse`
+    attributes are available on the pager. If multiple requests are made, only
+    the most recent response is retained, and thus used for attribute lookup.
+    """
+
+    def __init__(
+        self,
+        method: Callable[
+            ...,
+            Awaitable[agent_anomaly_detection_service.ListDetectorRevisionsResponse],
+        ],
+        request: agent_anomaly_detection_service.ListDetectorRevisionsRequest,
+        response: agent_anomaly_detection_service.ListDetectorRevisionsResponse,
+        *,
+        retry: OptionalAsyncRetry = gapic_v1.method.DEFAULT,
+        timeout: Union[float, object] = gapic_v1.method.DEFAULT,
+        metadata: Sequence[Tuple[str, Union[str, bytes]]] = ()
+    ):
+        """Instantiates the pager.
+
+        Args:
+            method (Callable): The method that was originally called, and
+                which instantiated this pager.
+            request (google.cloud.aiplatform_v1.types.ListDetectorRevisionsRequest):
+                The initial request object.
+            response (google.cloud.aiplatform_v1.types.ListDetectorRevisionsResponse):
+                The initial response object.
+            retry (google.api_core.retry.AsyncRetry): Designation of what errors,
+                if any, should be retried.
+            timeout (float): The timeout for this request.
+            metadata (Sequence[Tuple[str, Union[str, bytes]]]): Key/value pairs which should be
+                sent along with the request as metadata. Normally, each value must be of type `str`,
+                but for metadata keys ending with the suffix `-bin`, the corresponding values must
+                be of type `bytes`.
+        """
+        self._method = method
+        self._request = agent_anomaly_detection_service.ListDetectorRevisionsRequest(
+            request
+        )
+        self._response = response
+        self._retry = retry
+        self._timeout = timeout
+        self._metadata = metadata
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._response, name)
+
+    @property
+    async def pages(
+        self,
+    ) -> AsyncIterator[agent_anomaly_detection_service.ListDetectorRevisionsResponse]:
+        yield self._response
+        while self._response.next_page_token:
+            self._request.page_token = self._response.next_page_token
+            self._response = await self._method(
+                self._request,
+                retry=self._retry,
+                timeout=self._timeout,
+                metadata=self._metadata,
+            )
+            yield self._response
+
+    def __aiter__(self) -> AsyncIterator[agent_anomaly_detection_service.Detector]:
+        async def async_generator():
+            async for page in self.pages:
+                for response in page.detectors:
+                    yield response
+
+        return async_generator()
+
+    def __repr__(self) -> str:
+        return "{0}<{1!r}>".format(self.__class__.__name__, self._response)
+
+
 class ListAnalyzedSessionsPager:
     """A pager for iterating through ``list_analyzed_sessions`` requests.
 
