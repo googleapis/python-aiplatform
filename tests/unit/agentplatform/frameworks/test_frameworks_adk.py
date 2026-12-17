@@ -2103,11 +2103,26 @@ class TestAdkApp:
         assert app._get_project_id(_TEST_PROJECT_NUMBER) == _TEST_PROJECT_NUMBER
         get_project_id_mock.assert_called_once_with(_TEST_PROJECT_NUMBER)
 
+    def test_project_id_resolves_without_aiplatform(self):
+        app = adk_template.AdkApp(agent=_TEST_AGENT)
+        with _mask_missing_aiplatform(), mock.patch(
+            "google.cloud.resourcemanager_v3.ProjectsClient"
+        ) as client:
+            projects = client.return_value.__enter__.return_value
+            projects.get_project.return_value.project_id = _TEST_PROJECT_ID
+
+            assert app._get_project_id(_TEST_PROJECT_NUMBER) == _TEST_PROJECT_ID
+            projects.get_project.assert_called_once_with(
+                name=f"projects/{_TEST_PROJECT_NUMBER}"
+            )
+
     def test_project_id_fails_open_when_lookup_module_is_missing(self, caplog):
-        """Fails open when google-cloud-aiplatform is not installed."""
+        """Falls back to the number when neither lookup module is installed."""
         # pylint: disable=protected-access
         app = adk_template.AdkApp(agent=_TEST_AGENT)
-        with _mask_missing_aiplatform():
+        with _mask_missing_aiplatform(), mock.patch.dict(
+            sys.modules, {"google.cloud.resourcemanager_v3": None}
+        ):
             with caplog.at_level(logging.WARNING, logger=adk_template.__name__):
                 project_id = app._get_project_id(_TEST_PROJECT_NUMBER)
                 assert project_id == _TEST_PROJECT_NUMBER
