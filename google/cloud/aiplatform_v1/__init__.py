@@ -1181,6 +1181,8 @@ from .types.semantic_governance_policy_service import (
     ListSemanticGovernancePoliciesResponse,
 )
 from .types.semantic_governance_policy_service import SemanticGovernancePolicy
+from .types.semantic_governance_policy_service import SemanticGovernancePolicyAnalysis
+from .types.semantic_governance_policy_service import SemanticGovernancePolicyFinding
 from .types.semantic_governance_policy_service import (
     UpdateSemanticGovernancePolicyOperationMetadata,
 )
@@ -2333,6 +2335,8 @@ __all__ = (
     "SecretRef",
     "Segment",
     "SemanticGovernancePolicy",
+    "SemanticGovernancePolicyAnalysis",
+    "SemanticGovernancePolicyFinding",
     "SemanticGovernancePolicyServiceClient",
     "ServiceAccountSpec",
     "Session",

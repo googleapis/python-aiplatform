@@ -1063,6 +1063,8 @@ from .semantic_governance_policy_service import (
     ListSemanticGovernancePoliciesRequest,
     ListSemanticGovernancePoliciesResponse,
     SemanticGovernancePolicy,
+    SemanticGovernancePolicyAnalysis,
+    SemanticGovernancePolicyFinding,
     UpdateSemanticGovernancePolicyOperationMetadata,
     UpdateSemanticGovernancePolicyRequest,
 )
@@ -2178,6 +2180,8 @@ __all__ = (
     "ListSemanticGovernancePoliciesRequest",
     "ListSemanticGovernancePoliciesResponse",
     "SemanticGovernancePolicy",
+    "SemanticGovernancePolicyAnalysis",
+    "SemanticGovernancePolicyFinding",
     "UpdateSemanticGovernancePolicyOperationMetadata",
     "UpdateSemanticGovernancePolicyRequest",
     "DnsPeeringConfig",

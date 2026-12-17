@@ -2720,7 +2720,7 @@ def test_create_semantic_governance_policy_rest_required_fields(request_type=sem
     jsonified_request["semanticGovernancePolicyId"] = 'semantic_governance_policy_id_value'
 
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("semanticGovernancePolicyId", ))
+    assert not set(unset_fields) - set(("ignoreConflicts", "semanticGovernancePolicyId", ))
 
     # verify required fields with non-default values are left alone
     assert "parent" in jsonified_request
@@ -3284,7 +3284,7 @@ def test_update_semantic_governance_policy_rest_required_fields(request_type=sem
     # verify required fields with default values are now present
 
     # Check that path parameters and body parameters are not mixing in.
-    assert not set(unset_fields) - set(("updateMask", ))
+    assert not set(unset_fields) - set(("ignoreConflicts", "updateMask", ))
 
     # verify required fields with non-default values are left alone
 
