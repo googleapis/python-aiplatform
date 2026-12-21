@@ -167,7 +167,7 @@ class _ArtifactVersion:
     def __init__(self, **kwargs):
         from google.genai import types
 
-        self.version: Optional[str] = kwargs.get("version")
+        self.version: Optional[Union[int, str]] = kwargs.get("version")
         data = kwargs.get("data")
         self.data: Optional[types.Part] = (
             types.Part.model_validate(data) if isinstance(data, dict) else data
@@ -175,7 +175,7 @@ class _ArtifactVersion:
 
     def dump(self) -> Dict[str, Any]:
         result = {}
-        if self.version:
+        if self.version is not None:
             result["version"] = self.version
         if self.data:
             result["data"] = self.data

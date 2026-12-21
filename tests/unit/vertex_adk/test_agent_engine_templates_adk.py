@@ -24,6 +24,9 @@ import uuid
 
 import cloudpickle
 from google import auth
+from google.adk.artifacts.in_memory_artifact_service import (
+    InMemoryArtifactService,
+)
 from google.adk.events.event import Event
 from google.adk.events.event_actions import EventActions
 from google.adk.plugins.base_plugin import BasePlugin
@@ -1370,6 +1373,111 @@ class TestAdkApp:
         assert exc_info.value is error
         create_session_spy.assert_not_called()
         run_async_spy.assert_not_called()
+
+    @pytest.mark.parametrize("version", [0, 1, "v1"])
+    def test_artifact_version_dump_includes_version(self, version):
+        # pylint: disable=protected-access
+        part = types.Part(text="hello")
+        artifact_version = adk_template._ArtifactVersion(
+            version=version,
+            data=part,
+        )
+        assert artifact_version.dump() == {"version": version, "data": part}
+
+    def test_artifact_version_dump_omits_none_version(self):
+        # pylint: disable=protected-access
+        part = types.Part(text="hello")
+        artifact_version = adk_template._ArtifactVersion(
+            version=None,
+            data=part,
+        )
+        assert artifact_version.dump() == {"data": part}
+
+    @pytest.mark.asyncio
+    async def test_convert_response_events_preserves_zero_version(self):
+        """Keeps artifact version 0 when converting response events."""
+        # pylint: disable=protected-access
+        app = agent_engines.AdkApp(agent=_TEST_AGENT, app_name="test-app")
+        artifact_service = InMemoryArtifactService()
+        part_v0 = types.Part(text="v0")
+        part_v1 = types.Part(text="v1")
+        saved_v0 = await artifact_service.save_artifact(
+            app_name="test-app",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="note.txt",
+            artifact=part_v0,
+        )
+        await artifact_service.save_artifact(
+            app_name="test-app",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="note.txt",
+            artifact=part_v1,
+        )
+        assert saved_v0 == 0
+        event = Event(
+            author="model",
+            invocation_id="inv-1",
+            actions=EventActions(artifact_delta={"note.txt": saved_v0}),
+        )
+        response = await app._convert_response_events(
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            events=[event],
+            artifact_service=artifact_service,
+        )
+        assert response["artifacts"] == [
+            {
+                "file_name": "note.txt",
+                "versions": [{"version": 0, "data": part_v0}],
+            }
+        ]
+
+    @pytest.mark.asyncio
+    async def test_save_artifacts_sorts_dumped_versions_ascending(self):
+        """Saves dumped artifact versions [1, 0] in ascending order."""
+        # pylint: disable=protected-access
+        app = agent_engines.AdkApp(agent=_TEST_AGENT, app_name="test-app")
+        part_v0 = types.Part(text="v0")
+        part_v1 = types.Part(text="v1")
+        dumped = adk_template._Artifact(
+            file_name="note.txt",
+            versions=[
+                adk_template._ArtifactVersion(version=1, data=part_v1),
+                adk_template._ArtifactVersion(version=0, data=part_v0),
+            ],
+        ).dump()
+        request = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[dumped],
+        )
+        artifact_service = InMemoryArtifactService()
+        await app._save_artifacts("session-1", artifact_service, request)
+        loaded_v0 = await artifact_service.load_artifact(
+            app_name="test-app",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="note.txt",
+            version=0,
+        )
+        loaded_v1 = await artifact_service.load_artifact(
+            app_name="test-app",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="note.txt",
+            version=1,
+        )
+        loaded_v2 = await artifact_service.load_artifact(
+            app_name="test-app",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="note.txt",
+            version=2,
+        )
+        assert loaded_v0 == part_v0
+        assert loaded_v1 == part_v1
+        assert loaded_v2 is None
 
     @pytest.mark.asyncio
     async def test_streaming_agent_run_with_events_new_session_uses_temp_state(
