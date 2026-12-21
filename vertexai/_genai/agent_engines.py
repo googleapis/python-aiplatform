@@ -2361,7 +2361,9 @@ class AgentEngines(_api_module.BaseModule):
             config["traffic_config"] = traffic_config
 
         caller_provided_env_vars = env_vars is not None
-        if agent_framework == "google-adk":
+        if agent_framework == "google-adk" and (
+            mode == "create" or caller_provided_env_vars
+        ):
             env_vars = _agent_engines_utils._add_telemetry_enablement_env(env_vars)
 
         if python_version:
@@ -2404,7 +2406,9 @@ class AgentEngines(_api_module.BaseModule):
         if agent:
             agent_engine_spec = {}
             agent = _agent_engines_utils._validate_agent_or_raise(agent=agent)
-            if _agent_engines_utils._is_adk_agent(agent):
+            if _agent_engines_utils._is_adk_agent(agent) and (
+                mode == "create" or caller_provided_env_vars
+            ):
                 env_vars = _agent_engines_utils._add_telemetry_enablement_env(env_vars)
             self._set_package_spec(
                 spec=agent_engine_spec,

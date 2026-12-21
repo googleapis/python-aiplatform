@@ -2957,7 +2957,7 @@ class TestRuntimes:
         "env_vars,expected_env_vars",
         [
             ({}, {GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY: "unspecified"}),
-            (None, {GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY: "unspecified"}),
+            (None, None),
             (
                 {"some_env": "some_val"},
                 {
@@ -2981,8 +2981,8 @@ class TestRuntimes:
         self,
         mock_await_operation,
         mock_update,
-        env_vars: dict[str, str],
-        expected_env_vars: dict[str, str],
+        env_vars: Optional[dict[str, str]],
+        expected_env_vars: Optional[dict[str, str]],
     ):
         from agentplatform._genai import types as _genai_types
 
@@ -3006,12 +3006,18 @@ class TestRuntimes:
                 "staging_bucket": _TEST_STAGING_BUCKET,
             },
         )
-        deployment_spec = mock_update.call_args.kwargs["config"]["spec"][
-            "deployment_spec"
-        ]
-        assert deployment_spec["env"] == [
-            {"name": key, "value": value} for key, value in expected_env_vars.items()
-        ]
+        update_config = mock_update.call_args.kwargs["config"]
+        update_mask = update_config["update_mask"].split(",")
+        if expected_env_vars is None:
+            assert "deployment_spec" not in update_config["spec"]
+            assert "spec.deployment_spec.env" not in update_mask
+        else:
+            deployment_spec = update_config["spec"]["deployment_spec"]
+            assert deployment_spec["env"] == [
+                {"name": key, "value": value}
+                for key, value in expected_env_vars.items()
+            ]
+            assert "spec.deployment_spec.env" in update_mask
 
 
 class TestAdkAppMtls:

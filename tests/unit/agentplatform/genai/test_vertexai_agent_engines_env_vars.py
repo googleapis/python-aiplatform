@@ -25,6 +25,8 @@ from google.cloud.aiplatform import initializer
 from vertexai._genai import _agent_engines_utils
 from vertexai._genai import client as vertexai_client
 from vertexai._genai import types as _genai_types
+from vertexai.agent_engines.templates import adk
+from google.genai import types as genai_types
 import pytest
 
 
@@ -35,6 +37,7 @@ _TEST_DISPLAY_NAME = "Agent Engine Display Name"
 _TEST_RESOURCE_NAME = (
     f"projects/{_TEST_PROJECT}/locations/{_TEST_LOCATION}/reasoningEngines/123"
 )
+_TELEMETRY_ENV_VAR = "GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY"
 
 # The server's list. Every client-side copy has to agree with it, or a name the
 # client accepts still fails after the upload.
@@ -161,6 +164,169 @@ class TestAgentEnginesReservedEnvVars:
                         env_vars=["PORT"],
                     ),
                 )
+
+
+def _make_adk_agent() -> mock.Mock:
+    agent = mock.Mock(spec=adk.AdkApp)
+    agent.clone = lambda: agent
+    agent.register_operations = lambda: {}
+    return agent
+
+
+@pytest.mark.usefixtures("google_auth_mock")
+class TestAgentEnginesAdkTelemetryEnvVars:
+    def setup_method(self):
+        importlib.reload(initializer)
+        importlib.reload(aiplatform)
+        with mock.patch.object(vertexai_client, "_CLIENT_WARNING_SHOWN", True):
+            self.client = vertexai.Client(
+                project=_TEST_PROJECT, location=_TEST_LOCATION
+            )
+        self.test_agent = CapitalizeEngine()
+        self.operation = _genai_types.AgentEngineOperation(
+            response=_genai_types.ReasoningEngine(name=_TEST_RESOURCE_NAME)
+        )
+
+    def teardown_method(self):
+        initializer.global_pool.shutdown(wait=True)
+
+    @mock.patch.object(_agent_engines_utils, "_await_operation")
+    def test_update_agent_engine_adk_framework_without_env_vars_preserves_env(
+        self, mock_await_operation
+    ):
+        mock_await_operation.return_value = self.operation
+        with mock.patch.object(
+            self.client.agent_engines._api_client, "request"
+        ) as request_mock:
+            request_mock.return_value = genai_types.HttpResponse(body="")
+            self.client.agent_engines.update(
+                name=_TEST_RESOURCE_NAME,
+                config=_genai_types.AgentEngineConfig(
+                    display_name=_TEST_DISPLAY_NAME,
+                    agent_framework="google-adk",
+                    env_vars=None,
+                ),
+            )
+            request_mock.assert_called_once()
+            body = request_mock.call_args[0][2]
+            update_mask = body["_query"]["updateMask"].split(",")
+            assert "spec" not in body
+            assert "spec.deployment_spec.env" not in update_mask
+            assert "spec.deployment_spec.secret_env" not in update_mask
+            assert update_mask == ["display_name"]
+
+    @mock.patch.object(_agent_engines_utils, "_await_operation")
+    def test_update_agent_engine_adk_agent_without_env_vars_preserves_env(
+        self, mock_await_operation
+    ):
+        mock_await_operation.return_value = self.operation
+        with mock.patch.object(_agent_engines_utils, "_prepare"):
+            with mock.patch.object(
+                self.client.agent_engines._api_client, "request"
+            ) as request_mock:
+                request_mock.return_value = genai_types.HttpResponse(body="")
+                self.client.agent_engines.update(
+                    name=_TEST_RESOURCE_NAME,
+                    agent=_make_adk_agent(),
+                    config=_genai_types.AgentEngineConfig(
+                        staging_bucket=_TEST_STAGING_BUCKET,
+                        env_vars=None,
+                    ),
+                )
+                request_mock.assert_called_once()
+                body = request_mock.call_args[0][2]
+                update_mask = body["_query"]["updateMask"].split(",")
+                assert "deployment_spec" not in body["spec"]
+                assert "spec.deployment_spec.env" not in update_mask
+                assert "spec.deployment_spec.secret_env" not in update_mask
+
+    @mock.patch.object(_agent_engines_utils, "_await_operation")
+    def test_update_agent_engine_adk_framework_empty_env_vars_clears_env(
+        self, mock_await_operation
+    ):
+        mock_await_operation.return_value = self.operation
+        with mock.patch.object(
+            self.client.agent_engines._api_client, "request"
+        ) as request_mock:
+            request_mock.return_value = genai_types.HttpResponse(body="")
+            self.client.agent_engines.update(
+                name=_TEST_RESOURCE_NAME,
+                config=_genai_types.AgentEngineConfig(
+                    agent_framework="google-adk",
+                    env_vars={},
+                ),
+            )
+            request_mock.assert_called_once()
+            body = request_mock.call_args[0][2]
+            update_mask = body["_query"]["updateMask"].split(",")
+            assert body["spec"]["deployment_spec"] == {
+                "env": [{"name": _TELEMETRY_ENV_VAR, "value": "unspecified"}],
+                "secret_env": [],
+            }
+            assert "spec.deployment_spec.env" in update_mask
+            assert "spec.deployment_spec.secret_env" in update_mask
+
+    @mock.patch.object(_agent_engines_utils, "_await_operation")
+    def test_update_agent_engine_adk_agent_empty_env_vars_clears_env(
+        self, mock_await_operation
+    ):
+        mock_await_operation.return_value = self.operation
+        with mock.patch.object(_agent_engines_utils, "_prepare"):
+            with mock.patch.object(
+                self.client.agent_engines._api_client, "request"
+            ) as request_mock:
+                request_mock.return_value = genai_types.HttpResponse(body="")
+                self.client.agent_engines.update(
+                    name=_TEST_RESOURCE_NAME,
+                    agent=_make_adk_agent(),
+                    config=_genai_types.AgentEngineConfig(
+                        staging_bucket=_TEST_STAGING_BUCKET,
+                        env_vars={},
+                    ),
+                )
+                request_mock.assert_called_once()
+                body = request_mock.call_args[0][2]
+                update_mask = body["_query"]["updateMask"].split(",")
+                assert body["spec"]["deployment_spec"] == {
+                    "env": [
+                        {"name": _TELEMETRY_ENV_VAR, "value": "unspecified"},
+                    ],
+                    "secret_env": [],
+                }
+                assert "spec.deployment_spec.env" in update_mask
+                assert "spec.deployment_spec.secret_env" in update_mask
+
+    @pytest.mark.parametrize("use_adk_agent", [False, True])
+    @mock.patch.object(_agent_engines_utils, "_await_operation")
+    def test_create_agent_engine_adk_without_env_vars_injects_telemetry(
+        self, mock_await_operation, use_adk_agent
+    ):
+        mock_await_operation.return_value = self.operation
+        agent = _make_adk_agent() if use_adk_agent else self.test_agent
+        agent_framework = None if use_adk_agent else "google-adk"
+        with mock.patch.object(_agent_engines_utils, "_prepare"):
+            with mock.patch.object(
+                self.client.agent_engines._api_client, "request"
+            ) as request_mock:
+                request_mock.return_value = genai_types.HttpResponse(
+                    body=f'{{"name": "{_TEST_RESOURCE_NAME}/operations/456"}}'
+                )
+                self.client.agent_engines.create(
+                    agent=agent,
+                    config=_genai_types.AgentEngineConfig(
+                        display_name=_TEST_DISPLAY_NAME,
+                        staging_bucket=_TEST_STAGING_BUCKET,
+                        agent_framework=agent_framework,
+                        env_vars=None,
+                    ),
+                )
+                request_mock.assert_called_once()
+                body = request_mock.call_args[0][2]
+                assert body["spec"]["deployment_spec"] == {
+                    "env": [
+                        {"name": _TELEMETRY_ENV_VAR, "value": "unspecified"},
+                    ],
+                }
 
 
 def test_validate_env_var_names_ignores_non_string_entries():

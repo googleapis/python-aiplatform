@@ -2609,7 +2609,7 @@ class TestAgentEngines:
         "env_vars,expected_env_vars",
         [
             ({}, {GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY: "unspecified"}),
-            (None, {GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY: "unspecified"}),
+            (None, None),
             (
                 {"some_env": "some_val"},
                 {
@@ -2635,8 +2635,8 @@ class TestAgentEngines:
         cloudpickle_load_mock: mock.Mock,
         get_gca_resource_mock: mock.Mock,
         get_agent_engine_mock: mock.Mock,
-        env_vars: dict[str, str],
-        expected_env_vars: dict[str, str],
+        env_vars: Optional[dict[str, str]],
+        expected_env_vars: Optional[dict[str, str]],
     ):
         agent_engines.update(
             resource_name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
@@ -2644,12 +2644,39 @@ class TestAgentEngines:
             env_vars=env_vars,
         )
         update_agent_engine_mock.assert_called_once()
-        deployment_spec = update_agent_engine_mock.call_args.kwargs[
-            "request"
-        ].reasoning_engine.spec.deployment_spec
-        assert _utils.to_dict(deployment_spec)["env"] == [
-            {"name": key, "value": value} for key, value in expected_env_vars.items()
-        ]
+        update_request = update_agent_engine_mock.call_args.kwargs["request"]
+        deployment_spec = update_request.reasoning_engine.spec.deployment_spec
+        update_mask_paths = update_request.update_mask.paths
+        if expected_env_vars is None:
+            assert not deployment_spec.env
+            assert "spec.deployment_spec.env" not in update_mask_paths
+        else:
+            assert _utils.to_dict(deployment_spec)["env"] == [
+                {"name": key, "value": value}
+                for key, value in expected_env_vars.items()
+            ]
+            assert "spec.deployment_spec.env" in update_mask_paths
+
+    def test_update_adk_agent_engine_without_env_vars_preserves_env(
+        self,
+        update_agent_engine_mock: mock.Mock,
+        cloud_storage_create_bucket_mock: mock.Mock,
+        cloudpickle_dump_mock: mock.Mock,
+        cloudpickle_load_mock: mock.Mock,
+        get_gca_resource_mock: mock.Mock,
+        get_agent_engine_mock: mock.Mock,
+    ):
+        agent_engines.update(
+            resource_name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+            agent_engine=agent_engines.AdkApp(agent=_TEST_AGENT),
+            env_vars=None,
+        )
+        update_agent_engine_mock.assert_called_once()
+        update_request = update_agent_engine_mock.call_args.kwargs["request"]
+        deployment_spec = update_request.reasoning_engine.spec.deployment_spec
+        update_mask_paths = update_request.update_mask.paths
+        assert not deployment_spec.env
+        assert "spec.deployment_spec.env" not in update_mask_paths
 
 
 class TestAdkAppMtls:

@@ -893,7 +893,7 @@ class AgentEngine(base.VertexAiResourceNounWithFutureManager):
         if agent_engine is not None:
             agent_engine = _validate_agent_engine_or_raise(agent_engine)
 
-        if _is_adk_agent(self, agent_engine):
+        if env_vars is not None and _is_adk_agent(self, agent_engine):
             env_vars = _add_telemetry_enablement_env(env_vars=env_vars)
 
         # Prepares the Agent Engine for update in Vertex AI. This involves

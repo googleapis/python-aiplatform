@@ -3795,9 +3795,102 @@ class TestRuntime:
             agent_framework="google-adk",
             display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
         )
-        assert "secret_env" not in config["spec"]["deployment_spec"]
+        assert "spec" not in config
         assert "spec.deployment_spec.secret_env" not in config["update_mask"]
-        assert "spec.deployment_spec.env" in config["update_mask"]
+        assert "spec.deployment_spec.env" not in config["update_mask"]
+
+    def test_update_runtime_adk_framework_empty_env_vars_clears_env(self):
+        config = self.client.runtimes._create_config(
+            mode="update",
+            agent_framework="google-adk",
+            env_vars={},
+        )
+        assert config["spec"]["deployment_spec"] == {
+            "env": [
+                {
+                    "name": GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY,
+                    "value": "unspecified",
+                }
+            ],
+            "secret_env": [],
+        }
+        update_mask = config["update_mask"].split(",")
+        assert "spec.deployment_spec.env" in update_mask
+        assert "spec.deployment_spec.secret_env" in update_mask
+
+    @mock.patch.object(_runtimes_utils, "_await_operation")
+    def test_update_runtime_adk_agent_without_env_vars_preserves_env(
+        self, mock_await_operation
+    ):
+        mock_await_operation.return_value = _genai_types.RuntimeOperation(
+            response=_genai_types.ReasoningEngine(
+                name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                spec=_TEST_AGENT_ENGINE_SPEC,
+            )
+        )
+        agent = mock.Mock(spec=adk.AdkApp)
+        agent.clone = lambda: agent
+        agent.register_operations = lambda: {}
+        with mock.patch.object(_runtimes_utils, "_prepare"):
+            with mock.patch.object(
+                self.client.runtimes._api_client, "request"
+            ) as request_mock:
+                request_mock.return_value = genai_types.HttpResponse(body="")
+                self.client.runtimes.update(
+                    name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                    agent=agent,
+                    config=_genai_types.AgentRuntimeConfig(
+                        staging_bucket=_TEST_STAGING_BUCKET,
+                        env_vars=None,
+                    ),
+                )
+                request_mock.assert_called_once()
+                body = request_mock.call_args[0][2]
+                update_mask = body["_query"]["updateMask"].split(",")
+                assert "deployment_spec" not in body["spec"]
+                assert "spec.deployment_spec.env" not in update_mask
+                assert "spec.deployment_spec.secret_env" not in update_mask
+
+    @mock.patch.object(_runtimes_utils, "_await_operation")
+    def test_update_runtime_adk_agent_empty_env_vars_clears_env(
+        self, mock_await_operation
+    ):
+        mock_await_operation.return_value = _genai_types.RuntimeOperation(
+            response=_genai_types.ReasoningEngine(
+                name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                spec=_TEST_AGENT_ENGINE_SPEC,
+            )
+        )
+        agent = mock.Mock(spec=adk.AdkApp)
+        agent.clone = lambda: agent
+        agent.register_operations = lambda: {}
+        with mock.patch.object(_runtimes_utils, "_prepare"):
+            with mock.patch.object(
+                self.client.runtimes._api_client, "request"
+            ) as request_mock:
+                request_mock.return_value = genai_types.HttpResponse(body="")
+                self.client.runtimes.update(
+                    name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                    agent=agent,
+                    config=_genai_types.AgentRuntimeConfig(
+                        staging_bucket=_TEST_STAGING_BUCKET,
+                        env_vars={},
+                    ),
+                )
+                request_mock.assert_called_once()
+                body = request_mock.call_args[0][2]
+                update_mask = body["_query"]["updateMask"].split(",")
+                assert body["spec"]["deployment_spec"] == {
+                    "env": [
+                        {
+                            "name": GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY,
+                            "value": "unspecified",
+                        }
+                    ],
+                    "secret_env": [],
+                }
+                assert "spec.deployment_spec.env" in update_mask
+                assert "spec.deployment_spec.secret_env" in update_mask
 
     def test_update_runtime_empty_deployment_field_without_mask_omits_spec(
         self,
