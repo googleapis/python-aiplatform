@@ -1837,6 +1837,9 @@ class Metric(_common.BaseModel):
     """An optional string indicating the version of the metric."""
 
     @model_validator(mode="after")
+    def _validate_name(self) -> "Metric":
+        return self.validate_name(self)
+
     @classmethod
     def validate_name(cls, model: "Metric") -> "Metric":
         if not model.name:

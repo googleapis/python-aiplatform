@@ -20,6 +20,7 @@ import datetime
 import decimal
 import enum
 import importlib
+import importlib.util
 import json
 import os
 import re
@@ -28,6 +29,7 @@ import sys
 import tempfile
 from typing import Any
 from unittest import mock
+import warnings
 
 from google.api_core import exceptions as api_exceptions
 import google.auth.credentials
@@ -7851,6 +7853,54 @@ class TestMetric:
     def test_metric_name_validation_lowercase(self):
         metric = agentplatform_genai_types.Metric(name="UPPERCASEMetric")
         assert metric.name == "uppercasemetric"
+        already_lower = agentplatform_genai_types.Metric(name="already_lower")
+        assert already_lower.name == "already_lower"
+
+    def test_metric_validate_name_class_call(self):
+        metric = agentplatform_genai_types.Metric(name="initial")
+        metric.name = "UPPERCASEMetric"
+        result = agentplatform_genai_types.Metric.validate_name(metric)
+        assert result is metric
+        assert result.name == "uppercasemetric"
+
+    def test_metric_validate_name_instance_call(self):
+        metric = agentplatform_genai_types.Metric(name="initial")
+        metric.name = "MixedCaseMetric"
+        result = metric.validate_name(metric)
+        assert result is metric
+        assert result.name == "mixedcasemetric"
+
+    def test_metric_subclass_name_validation(self):
+        llm_metric = agentplatform_genai_types.LLMMetric(
+            name="MixedCaseMetric", prompt_template="Evaluate {response}"
+        )
+        assert llm_metric.name == "mixedcasemetric"
+        with pytest.raises(ValueError, match="Metric name cannot be empty."):
+            agentplatform_genai_types.LLMMetric(
+                name="", prompt_template="Evaluate {response}"
+            )
+
+    def test_common_types_import_emits_no_pydantic_212_deprecation(self):
+        deprecated_warning = getattr(pydantic, "PydanticDeprecatedSince212", None)
+        if deprecated_warning is not None:
+            # Control: a classmethod after-validator must raise under this filter.
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", deprecated_warning)
+                with pytest.raises(deprecated_warning):
+                    pydantic.model_validator(mode="after")(
+                        classmethod(lambda cls, model: model)
+                    )
+
+        spec = common_types.__spec__
+        assert spec is not None and spec.loader is not None
+        isolated_module = importlib.util.module_from_spec(spec)
+        with warnings.catch_warnings():
+            if deprecated_warning is not None:
+                warnings.simplefilter("error", deprecated_warning)
+            spec.loader.exec_module(isolated_module)
+
+        metric = isolated_module.Metric(name="TestMetric")
+        assert metric.name == "testmetric"
 
     @mock.patch("agentplatform._genai.types.common.yaml.dump")
     @mock.patch("builtins.open", new_callable=mock.mock_open)

@@ -20,13 +20,17 @@
 `vertexai._genai._evals_common` as agentplatform instances.
 """
 
+import importlib.util
 from unittest import mock
+import warnings
 
 import vertexai
 from vertexai._genai import _evals_common
 from vertexai._genai import _evals_metric_loaders
 from vertexai._genai import types as legacy_types
+from vertexai._genai.types import common as legacy_common
 from google.genai import types as genai_types
+import pydantic
 import pytest
 
 
@@ -120,3 +124,60 @@ def test_unsupported_metric_type_raises_type_error(resolve, gcs_utils):
     with pytest.raises(TypeError, match="Unsupported metric type"):
         resolve([object()], mock.Mock())
     gcs_utils.assert_not_called()
+
+
+def test_legacy_metric_name_validation_lowercases_and_preserves_lowercase():
+    upper_metric = legacy_types.Metric(name="UPPERCASEMetric")
+    assert upper_metric.name == "uppercasemetric"
+
+    lower_metric = legacy_types.Metric(name="already_lower")
+    assert lower_metric.name == "already_lower"
+
+
+def test_legacy_metric_empty_name_raises_value_error():
+    with pytest.raises(ValueError, match="Metric name cannot be empty."):
+        legacy_types.Metric(name="")
+    with pytest.raises(ValueError, match="Metric name cannot be empty."):
+        legacy_types.Metric(name=None)
+
+    valid_metric = legacy_types.Metric(name="valid_metric")
+    assert valid_metric.name == "valid_metric"
+
+
+def test_legacy_common_types_import_emits_no_pydantic_212_deprecation():
+    deprecated_warning = getattr(pydantic, "PydanticDeprecatedSince212", None)
+    if deprecated_warning is not None:
+        # Control: a classmethod after-validator must raise under this filter.
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", deprecated_warning)
+            with pytest.raises(deprecated_warning):
+                pydantic.model_validator(mode="after")(
+                    classmethod(lambda cls, model: model)
+                )
+
+    spec = legacy_common.__spec__
+    assert spec is not None and spec.loader is not None
+    isolated_module = importlib.util.module_from_spec(spec)
+    with warnings.catch_warnings():
+        if deprecated_warning is not None:
+            warnings.simplefilter("error", deprecated_warning)
+        spec.loader.exec_module(isolated_module)
+
+    metric = isolated_module.Metric(name="TestMetric")
+    assert metric.name == "testmetric"
+
+
+def test_legacy_metric_validate_name_class_call():
+    metric = legacy_types.Metric(name="initial")
+    metric.name = "UPPERCASEMetric"
+    result = legacy_types.Metric.validate_name(metric)
+    assert result is metric
+    assert result.name == "uppercasemetric"
+
+
+def test_legacy_metric_validate_name_instance_call():
+    metric = legacy_types.Metric(name="initial")
+    metric.name = "MixedCaseMetric"
+    result = metric.validate_name(metric)
+    assert result is metric
+    assert result.name == "mixedcasemetric"
