@@ -14,11 +14,12 @@
 # limitations under the License.
 #
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Mapping, Sequence
 import enum
 import logging
 import os
 import threading
+import time
 from typing import (
     Any,
     AsyncIterable,
@@ -143,6 +144,18 @@ _LOCATION = "location"
 _REASONING_ENGINE_ID = "reasoning_engine_id"
 _RESOURCE_CONTAINER = "resource_container"
 _SERVICE_VERSION = "service.version"
+
+# Cloud Trace Telemetry API rejects span, event, or link attributes whose
+# encoded protobuf AnyValue exceeds 64 KiB or whose key exceeds 512 bytes.
+# Reserve 64 bytes for outer protobuf framing.
+_MAX_SPAN_ATTRIBUTE_VALUE_BYTES = 64 * 1024 - 64
+_MAX_SPAN_ATTRIBUTE_KEY_BYTES = 512
+# Upper bounds on protobuf framing for a str/bytes array entry and total
+# encoded size (including framing) of a scalar array entry.
+_ARRAY_ENTRY_FRAMING_BYTES = 8
+_MAX_SCALAR_ARRAY_ENTRY_BYTES = 16
+_MAX_OTLP_ERROR_BODY_CHARS = 512
+_SPAN_TRUNCATION_WARN_INTERVAL_SECONDS = 60.0
 
 
 class _MtlsEndpoint(enum.Enum):
@@ -428,6 +441,7 @@ def _default_instrumentor_builder(
         user_agent = _get_user_agent()
 
         session = requests_auth.AuthorizedSession(credentials=credentials)
+        _register_otlp_error_response_hook(session)
 
         use_client_cert = _use_client_cert_effective()
         if use_client_cert:
@@ -448,10 +462,9 @@ def _default_instrumentor_builder(
                 headers={"User-Agent": user_agent},
             )
         )
-        span_processor = opentelemetry.sdk.trace.export.BatchSpanProcessor(
-            span_exporter=span_exporter,
-        )
+        span_processor = _gcp_batch_span_processor(span_exporter)
         tracer_provider = opentelemetry.trace.get_tracer_provider()
+        span_limits = _default_span_limits()
         # Get the appropriate tracer provider:
         # 1. If _TRACER_PROVIDER is already set, use that.
         # 2. Otherwise, if the OTEL_PYTHON_TRACER_PROVIDER environment
@@ -466,7 +479,10 @@ def _default_instrumentor_builder(
                 "OTEL_PYTHON_TRACER_PROVIDER, _TRACER_PROVIDER, "
                 "or _PROXY_TRACER_PROVIDER."
             )
-            tracer_provider = opentelemetry.sdk.trace.TracerProvider(resource=resource)
+            tracer_provider = opentelemetry.sdk.trace.TracerProvider(
+                resource=resource,
+                span_limits=span_limits,
+            )
             opentelemetry.trace.set_tracer_provider(tracer_provider)
         # Avoids AttributeError:
         # 'ProxyTracerProvider' and 'NoOpTracerProvider' objects has no
@@ -474,7 +490,10 @@ def _default_instrumentor_builder(
         from agentplatform._genai import _runtimes_utils
 
         if _runtimes_utils.is_noop_or_proxy_tracer_provider(tracer_provider):
-            tracer_provider = opentelemetry.sdk.trace.TracerProvider(resource=resource)
+            tracer_provider = opentelemetry.sdk.trace.TracerProvider(
+                resource=resource,
+                span_limits=span_limits,
+            )
             opentelemetry.trace.set_tracer_provider(tracer_provider)
         # Avoids OpenTelemetry client already exists error.
         _override_active_span_processor(
@@ -752,6 +771,266 @@ def _create_otel_resource(project_id: str):
     return opentelemetry.sdk.resources.Resource.create(attributes=attributes).merge(
         opentelemetry.sdk.resources.OTELResourceDetector().detect()
     )
+
+
+def _truncate_utf8_bytes(value: str, max_bytes: int) -> str:
+    """Returns value truncated to at most max_bytes UTF-8 bytes."""
+    if len(value) <= max_bytes // 4:
+        return value
+    encoded = value.encode("utf-8", errors="ignore")
+    if len(encoded) <= max_bytes:
+        return value
+    return encoded[:max_bytes].decode("utf-8", errors="ignore")
+
+
+def _truncate_compound_value(value: Any) -> Any:
+    """Bounds a Mapping or nested Sequence via OTLP protobuf ByteSize."""
+    if not value:
+        return value
+    limit = _MAX_SPAN_ATTRIBUTE_VALUE_BYTES
+    try:
+        # pylint: disable=g-import-not-at-top
+        from opentelemetry.exporter.otlp.proto.common._internal import (
+            _encode_value,
+        )
+    except ImportError:
+        text = str(value)
+        if len(text.encode("utf-8", errors="ignore")) <= limit:
+            return value
+        return _truncate_utf8_bytes(text, limit)
+    try:
+        if _encode_value(value).ByteSize() <= limit:
+            return value
+    except Exception:  # pylint: disable=broad-exception-caught
+        return value
+    return _truncate_utf8_bytes(str(value), limit)
+
+
+def _truncate_attribute_value(value: Any) -> Any:
+    """Bounds an OTel attribute value to fit Cloud Trace's 64 KiB limit."""
+    limit = _MAX_SPAN_ATTRIBUTE_VALUE_BYTES
+    if isinstance(value, str):
+        return _truncate_utf8_bytes(value, limit)
+    if isinstance(value, bytes):
+        return value if len(value) <= limit else value[:limit]
+    if isinstance(value, Mapping):
+        return _truncate_compound_value(value)
+    if not isinstance(value, Sequence):
+        return value
+    kept = []
+    room = limit
+    for item in value:
+        if isinstance(item, str):
+            encoded_len = len(item.encode("utf-8", errors="ignore"))
+            size = _ARRAY_ENTRY_FRAMING_BYTES + encoded_len
+        elif isinstance(item, bytes):
+            size = _ARRAY_ENTRY_FRAMING_BYTES + len(item)
+        elif isinstance(item, (Sequence, Mapping)):
+            return _truncate_compound_value(value)
+        else:
+            size = _MAX_SCALAR_ARRAY_ENTRY_BYTES
+        if size > room:
+            room -= _ARRAY_ENTRY_FRAMING_BYTES
+            if room > 0 and isinstance(item, str):
+                cut = _truncate_utf8_bytes(item, room)
+                if cut:
+                    kept.append(cut)
+            elif room > 0 and isinstance(item, bytes):
+                kept.append(item[:room])
+            return tuple(kept) if isinstance(value, tuple) else kept
+        kept.append(item)
+        room -= size
+    return value
+
+
+def _sanitize_span_attributes(attributes: Any) -> tuple[Any, list[str]]:
+    """Bounds attribute keys and values to Cloud Trace Telemetry API limits."""
+    if not isinstance(attributes, Mapping) or not attributes:
+        return attributes, []
+    sanitized: Dict[str, Any] = {}
+    truncated_keys: list[str] = []
+    for key, value in attributes.items():
+        new_key = (
+            _truncate_utf8_bytes(key, _MAX_SPAN_ATTRIBUTE_KEY_BYTES)
+            if isinstance(key, str)
+            else key
+        )
+        new_value = _truncate_attribute_value(value)
+        key_truncated = new_key is not key
+        if key_truncated or new_value is not value:
+            truncated_keys.append(str(new_key))
+        if not key_truncated or new_key not in sanitized:
+            sanitized[new_key] = new_value
+    if not truncated_keys:
+        return attributes, []
+    return sanitized, truncated_keys
+
+
+def _default_span_limits():
+    """Returns default SpanLimits when no value length env var is set."""
+    if (
+        "OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT" in os.environ
+        or "OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT" in os.environ
+    ):
+        return None
+    # pylint: disable=g-import-not-at-top
+    import opentelemetry.sdk.trace
+
+    return opentelemetry.sdk.trace.SpanLimits(
+        max_attribute_length=_MAX_SPAN_ATTRIBUTE_VALUE_BYTES,
+    )
+
+
+def _register_otlp_error_response_hook(session: Any) -> None:
+    """Logs bounded diagnostic details for non-retryable OTLP HTTP 4xx."""
+    hooks = getattr(session, "hooks", None)
+    if not isinstance(hooks, dict):
+        return
+
+    def _log_otlp_4xx(response: Any, *args: Any, **kwargs: Any) -> None:
+        del args, kwargs
+        try:
+            code = response.status_code
+            if not isinstance(code, int) or not 400 <= code < 500:
+                return
+            if code in (401, 429):
+                return
+            raw = response.content or b""
+            headers = response.headers or {}
+            content_type = str(headers.get("content-type", "")).lower()
+            text = ""
+            if "protobuf" in content_type and raw:
+                try:
+                    # pylint: disable=g-import-not-at-top
+                    from google.rpc import status_pb2
+
+                    text = status_pb2.Status.FromString(bytes(raw)).message
+                except Exception:  # pylint: disable=broad-exception-caught
+                    text = ""
+            elif raw:
+                text = bytes(raw).decode("utf-8", errors="ignore")
+            printable = "".join(c if c.isprintable() else " " for c in text)
+            body = " ".join(printable.split())
+            if len(body) > _MAX_OTLP_ERROR_BODY_CHARS:
+                body = f"{body[:_MAX_OTLP_ERROR_BODY_CHARS - 3]}..."
+            label = f"HTTP {code} {response.reason or ''}".strip()
+            suffix = f": {body}" if body else "."
+            _warn(f"OTLP trace export failed with {label}{suffix}")
+        except Exception:  # pylint: disable=broad-exception-caught
+            return
+
+    hooks.setdefault("response", []).append(_log_otlp_4xx)
+
+
+def _gcp_batch_span_processor(exporter):
+    """Returns a BatchSpanProcessor bounding attributes for Cloud Trace."""
+    # pylint: disable=g-import-not-at-top
+    from opentelemetry.attributes import BoundedAttributes
+    import opentelemetry.sdk.trace
+    from opentelemetry.sdk.trace import export as trace_export
+    from opentelemetry.sdk.util import BoundedList
+    import opentelemetry.trace
+
+    def _with_dropped_attrs(attrs: Any, dropped: int) -> Any:
+        if not dropped:
+            return attrs
+        bounded = BoundedAttributes(attributes=attrs)
+        bounded.dropped += dropped
+        return bounded
+
+    def _with_dropped_items(items: Sequence[Any], dropped: int) -> Any:
+        if not dropped:
+            return tuple(items)
+        bounded = BoundedList.from_seq(None, items)
+        bounded.dropped = dropped
+        return bounded
+
+    def _sanitize_items(items, label, build, truncated_keys):
+        out = []
+        changed = False
+        for item in items:
+            attrs, keys = _sanitize_span_attributes(item.attributes)
+            if keys:
+                changed = True
+                truncated_keys.extend(f"{label}:{k}" for k in keys)
+                wrapped = _with_dropped_attrs(attrs, item.dropped_attributes)
+                out.append(build(item, wrapped))
+            else:
+                out.append(item)
+        return out if changed else items
+
+    class GCPBatchSpanProcessor(trace_export.BatchSpanProcessor):
+        """Bounds span, event, and link attributes to Cloud Trace limits."""
+
+        def __init__(self, span_exporter):
+            super().__init__(span_exporter=span_exporter)
+            self._warn_lock = threading.Lock()
+            self._last_warn_time = float("-inf")
+
+        def _warn_truncated(self, span_name: str, keys: list[str]) -> None:
+            with self._warn_lock:
+                now = time.monotonic()
+                elapsed = now - self._last_warn_time
+                if elapsed < _SPAN_TRUNCATION_WARN_INTERVAL_SECONDS:
+                    return
+                self._last_warn_time = now
+            preview = ", ".join(
+                f"{k[:125]}..." if len(k) > 128 else k for k in keys[:5]
+            )
+            if len(keys) > 5:
+                preview += f" (+{len(keys) - 5} more)"
+            _warn(
+                f"Truncated span attribute(s) on span {span_name!r} to fit"
+                f" Cloud Trace's 64 KiB limit: {preview}"
+            )
+
+        def on_end(self, span: opentelemetry.sdk.trace.ReadableSpan) -> None:
+            if not (span.context and span.context.trace_flags.sampled):
+                super().on_end(span)
+                return
+
+            attrs, truncated_keys = _sanitize_span_attributes(span.attributes)
+            events = _sanitize_items(
+                span.events or (),
+                "event",
+                lambda ev, a: opentelemetry.sdk.trace.Event(
+                    name=ev.name,
+                    attributes=a,
+                    timestamp=ev.timestamp,
+                ),
+                truncated_keys,
+            )
+            links = _sanitize_items(
+                span.links or (),
+                "link",
+                lambda lk, a: opentelemetry.trace.Link(
+                    context=lk.context,
+                    attributes=a,
+                ),
+                truncated_keys,
+            )
+            if not truncated_keys:
+                super().on_end(span)
+                return
+
+            self._warn_truncated(span.name, truncated_keys)
+            emitted = opentelemetry.sdk.trace.ReadableSpan(
+                name=span.name,
+                context=span.get_span_context(),
+                parent=span.parent,
+                resource=span.resource,
+                attributes=_with_dropped_attrs(attrs, span.dropped_attributes),
+                events=_with_dropped_items(events, span.dropped_events),
+                links=_with_dropped_items(links, span.dropped_links),
+                kind=span.kind,
+                status=span.status,
+                start_time=span.start_time,
+                end_time=span.end_time,
+                instrumentation_scope=span.instrumentation_scope,
+            )
+            super().on_end(emitted)
+
+    return GCPBatchSpanProcessor(span_exporter=exporter)
 
 
 def _gcp_batch_log_record_processor(exporter, project_id: str):

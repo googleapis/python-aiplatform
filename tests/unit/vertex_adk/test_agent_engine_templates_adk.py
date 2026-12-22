@@ -3015,6 +3015,7 @@ class TestAdkTemplateLoggingDrift:
 
     @pytest.mark.parametrize("name", _MODULES[1:])
     def test_logging_export_code_matches_the_tested_copy(self, name):
+        """Verifies telemetry export helpers stay identical across copies."""
         import importlib
         import inspect
 
@@ -3023,6 +3024,13 @@ class TestAdkTemplateLoggingDrift:
         for symbol in (
             "_gcp_batch_log_record_processor",
             "_get_logs_api_endpoint",
+            "_truncate_utf8_bytes",
+            "_truncate_compound_value",
+            "_truncate_attribute_value",
+            "_sanitize_span_attributes",
+            "_default_span_limits",
+            "_register_otlp_error_response_hook",
+            "_gcp_batch_span_processor",
         ):
             assert inspect.getsource(getattr(other, symbol)) == inspect.getsource(
                 getattr(tested, symbol)
@@ -3238,3 +3246,578 @@ class TestAdkTemplateLoggingExport:
         assert "gcp.resource_type" not in incoming.resource.attributes
         assert emitted.log_record.attributes["event.name"] == "gen_ai.choice"
         provider.shutdown()
+
+
+# pylint: disable=protected-access,g-import-not-at-top
+@pytest.mark.usefixtures("google_auth_mock")
+class TestAdkTemplateTracingExport:
+    """Covers OTLP span attribute bounding, SpanLimits, and 4xx logging."""
+
+    _UNSET = object()
+
+    @classmethod
+    def _build_tracing(
+        cls,
+        monkeypatch,
+        *,
+        existing_provider=_UNSET,
+        env=None,
+    ):
+        """Runs _default_instrumentor_builder(enable_tracing=True)."""
+        import opentelemetry.trace
+
+        for key in (
+            "OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT",
+            "OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT",
+        ):
+            monkeypatch.delenv(key, raising=False)
+        for key, value in (env or {}).items():
+            monkeypatch.setenv(key, value)
+
+        if existing_provider is cls._UNSET:
+            current_provider = opentelemetry.trace.ProxyTracerProvider()
+        else:
+            current_provider = existing_provider
+        installed = {"provider": current_provider}
+        monkeypatch.setattr(
+            opentelemetry.trace,
+            "get_tracer_provider",
+            lambda: installed["provider"],
+        )
+        monkeypatch.setattr(
+            opentelemetry.trace,
+            "set_tracer_provider",
+            lambda provider: installed.update(provider=provider),
+        )
+        fake_session = requests.Session()
+        with (
+            mock.patch.object(
+                adk_template.requests_auth,
+                "AuthorizedSession",
+                return_value=fake_session,
+            ),
+            mock.patch(
+                "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+                ".OTLPSpanExporter"
+            ) as exporter,
+        ):
+            adk_template._default_instrumentor_builder(
+                _TEST_PROJECT,
+                enable_tracing=True,
+            )
+        return installed["provider"], fake_session, exporter
+
+    @staticmethod
+    def _emit_span(provider, span):
+        """Forwards a span through the provider's processor and returns it."""
+        processors = provider._active_span_processor._span_processors
+        processor = processors[0]
+        forwarded = []
+        with mock.patch.object(
+            type(processor).__mro__[1],
+            "on_end",
+            lambda self, emitted: forwarded.append(emitted),
+        ):
+            processor.on_end(span)
+        return forwarded[0]
+
+    @staticmethod
+    def _make_span(
+        name="tool_call",
+        attributes=None,
+        events=(),
+        links=(),
+        sampled=True,
+    ):
+        """Builds a ReadableSpan with an explicit sampling flag."""
+        import opentelemetry.sdk.trace
+        import opentelemetry.trace
+
+        if sampled:
+            flag_bits = opentelemetry.trace.TraceFlags.SAMPLED
+        else:
+            flag_bits = opentelemetry.trace.TraceFlags.DEFAULT
+        flags = opentelemetry.trace.TraceFlags(flag_bits)
+        ctx = opentelemetry.trace.SpanContext(
+            trace_id=0x1234567890ABCDEF1234567890ABCDEF,
+            span_id=0x1234567890ABCDEF,
+            is_remote=False,
+            trace_flags=flags,
+        )
+        return opentelemetry.sdk.trace.ReadableSpan(
+            name=name,
+            context=ctx,
+            attributes=attributes,
+            events=events,
+            links=links,
+        )
+
+    @staticmethod
+    def _make_response(
+        status_code,
+        reason="",
+        content=b"",
+        content_type=None,
+    ):
+        """Builds a requests.Response with explicit headers and raw bytes."""
+        resp = requests.Response()
+        resp.status_code = status_code
+        resp.reason = reason
+        resp._content = content
+        if content_type is not None:
+            resp.headers["Content-Type"] = content_type
+        return resp
+
+    @staticmethod
+    def _optional_otlp_encoders():
+        """Returns (_encode_value, encode_spans) when OTLP common is present."""
+        try:
+            from opentelemetry.exporter.otlp.proto.common._internal import (
+                _encode_value,
+            )
+            from opentelemetry.exporter.otlp.proto.common.trace_encoder import (
+                encode_spans,
+            )
+        except ImportError:
+            return None, None
+        return _encode_value, encode_spans
+
+    def test_ascii_oversized_attribute_truncated_within_64kib(
+        self,
+        monkeypatch,
+    ):
+        """Oversized ASCII span attributes are truncated <= 65,536 proto B."""
+        encode_value, encode_spans = self._optional_otlp_encoders()
+
+        provider, _, _ = self._build_tracing(monkeypatch)
+        try:
+            oversized = "x" * 70000
+            span = self._make_span(
+                attributes={
+                    "gcp.vertex.agent.tool_response": oversized,
+                    "small": "ok",
+                }
+            )
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                emitted = self._emit_span(provider, span)
+
+            assert emitted is not span
+            orig_val = span.attributes["gcp.vertex.agent.tool_response"]
+            assert len(orig_val) == 70000
+            bounded = emitted.attributes["gcp.vertex.agent.tool_response"]
+            assert len(bounded.encode("utf-8")) == 65472
+            if encode_value is not None:
+                assert encode_value(bounded).ByteSize() <= 65536
+            assert emitted.attributes["small"] == "ok"
+            if encode_spans is not None:
+                pb_request = encode_spans([emitted])
+                pb_span = pb_request.resource_spans[0].scope_spans[0].spans[0]
+                for attr in pb_span.attributes:
+                    assert len(attr.key.encode("utf-8")) <= 512
+                    assert attr.value.ByteSize() <= 65536
+            mock_warn.assert_called_once()
+            warn_msg = mock_warn.call_args.args[0]
+            assert "gcp.vertex.agent.tool_response" in warn_msg
+        finally:
+            provider.shutdown()
+
+    @pytest.mark.parametrize(
+        "char",
+        ["é", "中", "😀"],
+        ids=["2byte_utf8", "3byte_utf8", "4byte_utf8"],
+    )
+    def test_multibyte_utf8_truncation_preserves_char_boundaries(
+        self,
+        monkeypatch,
+        char,
+    ):
+        """Multi-byte UTF-8 strings truncate cleanly without invalid bytes."""
+        encode_value, _ = self._optional_otlp_encoders()
+
+        provider, _, _ = self._build_tracing(monkeypatch)
+        try:
+            # Prefix with 1 ASCII byte to misalign every multi-byte boundary.
+            payload = "a" + (char * 35000)
+            span = self._make_span(
+                attributes={"gcp.vertex.agent.llm_request": payload},
+            )
+            with mock.patch.object(adk_template, "_warn"):
+                emitted = self._emit_span(provider, span)
+
+            bounded = emitted.attributes["gcp.vertex.agent.llm_request"]
+            assert "\ufffd" not in bounded
+            encoded = bounded.encode("utf-8")
+            assert len(encoded) <= 65472
+            assert encoded.decode("utf-8") == bounded
+            if encode_value is not None:
+                assert encode_value(bounded).ByteSize() <= 65536
+        finally:
+            provider.shutdown()
+
+    def test_exact_limit_fast_path_and_zero_copy(self, monkeypatch):
+        """In-limit spans and unsampled spans take the zero-copy fast path."""
+        provider, _, _ = self._build_tracing(monkeypatch)
+        try:
+            exact_span = self._make_span(
+                attributes={
+                    "exact": "a" * 65472,
+                    "small_map": {"k": "v"},
+                    "empty_map": {},
+                }
+            )
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                emitted = self._emit_span(provider, exact_span)
+            assert emitted is exact_span
+            mock_warn.assert_not_called()
+
+            unsampled = self._make_span(
+                attributes={"big": "a" * 70000},
+                sampled=False,
+            )
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                emitted_unsampled = self._emit_span(provider, unsampled)
+            assert emitted_unsampled is unsampled
+            mock_warn.assert_not_called()
+        finally:
+            provider.shutdown()
+
+    def test_bytes_sequence_mapping_and_key_truncation(self, monkeypatch):
+        """Oversized bytes, sequences, mappings, and keys stay within limits."""
+        encode_value, _ = self._optional_otlp_encoders()
+
+        provider, _, _ = self._build_tracing(monkeypatch)
+        try:
+            long_key = "中" * 200  # 600 UTF-8 bytes > 512 limit
+            span = self._make_span(
+                attributes={
+                    "raw_bytes": b"b" * 70000,
+                    "str_list": ["a" * 40000, "b" * 40000],
+                    "str_tuple": ("c" * 40000, "d" * 40000),
+                    "bytes_list": [b"e" * 40000, b"f" * 40000],
+                    "neg_int_list": [-1] * 10000,
+                    "nested_map": {
+                        "first": "m" * 40000,
+                        "second": "n" * 40000,
+                    },
+                    "nested_seq": [{"k": "x" * 70000}],
+                    long_key: "val",
+                }
+            )
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                emitted = self._emit_span(provider, span)
+
+            assert isinstance(emitted.attributes["str_tuple"], tuple)
+            nested_map = emitted.attributes["nested_map"]
+            nested_seq = emitted.attributes["nested_seq"]
+            assert isinstance(nested_map, str)
+            assert isinstance(nested_seq, str)
+            assert len(nested_map.encode("utf-8")) <= 65472
+            assert len(nested_seq.encode("utf-8")) <= 65472
+            assert len(emitted.attributes["raw_bytes"]) == 65472
+            for key, val in emitted.attributes.items():
+                assert len(key.encode("utf-8")) <= 512
+                if encode_value is not None:
+                    assert encode_value(val).ByteSize() <= 65536
+            mock_warn.assert_called_once()
+        finally:
+            provider.shutdown()
+
+    def test_compound_value_import_error_fallback(self):
+        """Falls back to UTF-8 str length when OTLP common is absent."""
+        masked = {
+            "opentelemetry.exporter.otlp.proto.common": None,
+            "opentelemetry.exporter.otlp.proto.common._internal": None,
+        }
+        small_map = {"k": "v"}
+        small_seq = [{"k": "v"}]
+        big_map = {"big": "x" * 70000}
+        big_seq = [{"big": "y" * 70000}]
+        with mock.patch.dict(sys.modules, masked):
+            assert adk_template._truncate_compound_value(small_map) is small_map
+            assert adk_template._truncate_compound_value(small_seq) is small_seq
+            out_map = adk_template._truncate_compound_value(big_map)
+            out_seq = adk_template._truncate_compound_value(big_seq)
+
+        assert isinstance(out_map, str)
+        assert isinstance(out_seq, str)
+        assert len(out_map.encode("utf-8")) <= 65472
+        assert len(out_seq.encode("utf-8")) <= 65472
+
+    def test_event_and_link_attributes_truncated_preserving_drops(
+        self,
+        monkeypatch,
+    ):
+        """Event and link attributes are bounded and dropped counts survive."""
+        import opentelemetry.sdk.trace
+        import opentelemetry.trace
+        from opentelemetry.attributes import BoundedAttributes
+        from opentelemetry.sdk.util import BoundedList
+
+        encode_value, _ = self._optional_otlp_encoders()
+
+        provider, _, _ = self._build_tracing(monkeypatch)
+        try:
+            span_attrs = BoundedAttributes(
+                maxlen=1,
+                attributes={"dropped_sp": "s", "keep": "ok"},
+            )
+            dropped_event = opentelemetry.sdk.trace.Event(name="dropped")
+            event_attrs = BoundedAttributes(
+                maxlen=1,
+                attributes={"dropped_ev": "x", "ev_big": "e" * 70000},
+            )
+            event = opentelemetry.sdk.trace.Event(
+                name="gen_ai.event",
+                attributes=event_attrs,
+                timestamp=123456,
+            )
+            events = BoundedList.from_seq(1, [dropped_event, event])
+            link_ctx = opentelemetry.trace.SpanContext(
+                trace_id=0xABCDEF1234567890ABCDEF1234567890,
+                span_id=0xABCDEF1234567890,
+                is_remote=True,
+            )
+            link_attrs = BoundedAttributes(
+                maxlen=1,
+                attributes={"dropped_lk": "y", "link_big": "l" * 70000},
+            )
+            link = opentelemetry.trace.Link(
+                context=link_ctx,
+                attributes=link_attrs,
+            )
+            span = self._make_span(
+                attributes=span_attrs,
+                events=events,
+                links=(link,),
+            )
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                emitted = self._emit_span(provider, span)
+
+            assert emitted is not span
+            assert emitted.dropped_attributes == 1
+            assert emitted.attributes["keep"] == "ok"
+            assert emitted.dropped_events == 1
+            assert len(emitted.events) == 1
+            assert emitted.events[0].name == "gen_ai.event"
+            assert emitted.events[0].timestamp == 123456
+            assert emitted.events[0].dropped_attributes == 1
+            ev_val = emitted.events[0].attributes["ev_big"]
+            assert len(ev_val.encode("utf-8")) == 65472
+            if encode_value is not None:
+                assert encode_value(ev_val).ByteSize() <= 65536
+            assert len(emitted.links) == 1
+            assert emitted.links[0].context == link_ctx
+            assert emitted.links[0].dropped_attributes == 1
+            lk_val = emitted.links[0].attributes["link_big"]
+            assert len(lk_val.encode("utf-8")) == 65472
+            if encode_value is not None:
+                assert encode_value(lk_val).ByteSize() <= 65536
+            warn_msg = mock_warn.call_args.args[0]
+            assert "event:ev_big" in warn_msg
+            assert "link:link_big" in warn_msg
+        finally:
+            provider.shutdown()
+
+    def test_truncation_warning_is_rate_limited(self, monkeypatch):
+        """Warnings emit at most once per 60s window while still truncating."""
+        provider, _, _ = self._build_tracing(monkeypatch)
+        try:
+            now = {"t": 100.0}
+            monkeypatch.setattr(
+                adk_template.time,
+                "monotonic",
+                lambda: now["t"],
+            )
+            span = self._make_span(attributes={"big": "x" * 70000})
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                first = self._emit_span(provider, span)
+                assert mock_warn.call_count == 1
+                assert len(first.attributes["big"]) == 65472
+
+                now["t"] = 130.0
+                second = self._emit_span(provider, span)
+                assert mock_warn.call_count == 1
+                assert len(second.attributes["big"]) == 65472
+
+                now["t"] = 160.0
+                third = self._emit_span(provider, span)
+                assert mock_warn.call_count == 2
+                assert len(third.attributes["big"]) == 65472
+        finally:
+            provider.shutdown()
+
+    def test_preexisting_tracer_provider_protected_by_processor(
+        self,
+        monkeypatch,
+    ):
+        """A pre-existing TracerProvider without SpanLimits is protected."""
+        import opentelemetry.sdk.trace
+
+        encode_value, _ = self._optional_otlp_encoders()
+
+        existing = opentelemetry.sdk.trace.TracerProvider()
+        provider, _, _ = self._build_tracing(
+            monkeypatch,
+            existing_provider=existing,
+        )
+        try:
+            assert provider is existing
+            forwarded = []
+            processor = provider._active_span_processor._span_processors[0]
+            with (
+                mock.patch.object(
+                    type(processor).__mro__[1],
+                    "on_end",
+                    lambda self, emitted: forwarded.append(emitted),
+                ),
+                mock.patch.object(adk_template, "_warn"),
+            ):
+                tracer = provider.get_tracer("test")
+                with tracer.start_as_current_span("preexisting") as span:
+                    span.set_attribute(
+                        "gcp.vertex.agent.tool_response",
+                        "z" * 70000,
+                    )
+
+            assert len(forwarded) == 1
+            bounded = forwarded[0].attributes["gcp.vertex.agent.tool_response"]
+            assert len(bounded.encode("utf-8")) == 65472
+            if encode_value is not None:
+                assert encode_value(bounded).ByteSize() <= 65536
+        finally:
+            provider.shutdown()
+
+    def test_default_span_limits_and_env_var_precedence(self, monkeypatch):
+        """Default SpanLimits applies unless OTEL_* length env var is set."""
+        provider_default, _, _ = self._build_tracing(monkeypatch)
+        try:
+            limits = provider_default._span_limits
+            assert limits.max_attribute_length == 65472
+            assert limits.max_span_attribute_length == 65472
+        finally:
+            provider_default.shutdown()
+
+        provider_none, _, _ = self._build_tracing(
+            monkeypatch,
+            existing_provider=None,
+        )
+        try:
+            limits = provider_none._span_limits
+            assert limits.max_attribute_length == 65472
+        finally:
+            provider_none.shutdown()
+
+        provider_span_override, _, _ = self._build_tracing(
+            monkeypatch,
+            env={"OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT": "1024"},
+        )
+        try:
+            limits = provider_span_override._span_limits
+            assert limits.max_span_attribute_length == 1024
+        finally:
+            provider_span_override.shutdown()
+
+        provider_global_override, _, _ = self._build_tracing(
+            monkeypatch,
+            env={"OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT": "2048"},
+        )
+        try:
+            limits = provider_global_override._span_limits
+            assert limits.max_attribute_length == 2048
+        finally:
+            provider_global_override.shutdown()
+
+    def test_http_4xx_response_hook_logs_bounded_excerpt(self, monkeypatch):
+        """Response hook decodes Status protobuf, sanitizes, and fails open."""
+        from google.rpc import status_pb2
+
+        provider, session, _ = self._build_tracing(monkeypatch)
+        try:
+            hooks = session.hooks["response"]
+            assert len(hooks) == 1
+            hook = hooks[0]
+
+            # Protobuf Status > 512 chars -> clean single-line 512-char excerpt.
+            status_msg = "line1\n  line2\x00\t" + ("a" * 600)
+            payload = status_pb2.Status(
+                code=3,
+                message=status_msg,
+            ).SerializeToString()
+            resp_400 = self._make_response(
+                400,
+                reason="Bad Request",
+                content=payload,
+                content_type="application/x-protobuf",
+            )
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                hook(resp_400)
+            mock_warn.assert_called_once()
+            msg = mock_warn.call_args.args[0]
+            assert "HTTP 400 Bad Request: line1 line2 aaa" in msg
+            excerpt = msg.split("HTTP 400 Bad Request: ", 1)[1]
+            assert excerpt.isprintable()
+            assert len(excerpt) == 512
+            assert excerpt.endswith("...")
+
+            # Malformed protobuf logs status only without garbled bytes.
+            resp_bad_pb = self._make_response(
+                400,
+                reason="Bad Request",
+                content=b"\xff\xff\xff",
+                content_type="application/x-protobuf",
+            )
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                hook(resp_bad_pb)
+            assert (
+                mock_warn.call_args.args[0]
+                == "OTLP trace export failed with HTTP 400 Bad Request."
+            )
+
+            # Plain-text 4xx strips control bytes and collapses whitespace.
+            resp_text = self._make_response(
+                403,
+                reason="Forbidden",
+                content=b"permission\x00\ndenied",
+                content_type="text/plain; charset=utf-8",
+            )
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                hook(resp_text)
+            assert (
+                mock_warn.call_args.args[0]
+                == "OTLP trace export failed with HTTP 403 Forbidden:"
+                " permission denied"
+            )
+
+            # Empty body still logs status cleanly.
+            resp_empty = self._make_response(400, reason="Bad Request")
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                hook(resp_empty)
+            assert (
+                mock_warn.call_args.args[0]
+                == "OTLP trace export failed with HTTP 400 Bad Request."
+            )
+
+            # 200, 401, 429, 500 must not emit warnings.
+            for status in (200, 401, 429, 500):
+                resp = self._make_response(
+                    status,
+                    reason="Ignored",
+                    content=b"body",
+                    content_type="text/plain",
+                )
+                with mock.patch.object(adk_template, "_warn") as mock_warn:
+                    hook(resp)
+                mock_warn.assert_not_called()
+
+            # Fail-open when reading response.content raises.
+            broken = mock.Mock(status_code=400, reason="Bad Request")
+            prop = mock.PropertyMock(side_effect=RuntimeError("boom"))
+            type(broken).content = prop
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                hook(broken)
+            mock_warn.assert_not_called()
+
+            # Non-dict session.hooks is ignored safely.
+            adk_template._register_otlp_error_response_hook(mock.Mock())
+        finally:
+            provider.shutdown()

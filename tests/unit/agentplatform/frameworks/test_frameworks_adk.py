@@ -3340,3 +3340,170 @@ class TestAdkAppMtls:
             mock_exporter.call_args.kwargs["endpoint"]
             == adk_template._DEFAULT_TELEMETRY_ENDPOINT
         )
+
+
+# pylint: disable=protected-access,g-import-not-at-top
+@pytest.mark.usefixtures("google_auth_mock")
+class TestAdkTemplateTracingExport:
+    """Covers agentplatform ADK tracing attribute bounding and 4xx hook."""
+
+    @staticmethod
+    def _build_tracing(monkeypatch, *, existing_provider=None, env=None):
+        """Runs _default_instrumentor_builder(enable_tracing=True)."""
+        import opentelemetry.trace
+
+        for key in (
+            "OTEL_ATTRIBUTE_VALUE_LENGTH_LIMIT",
+            "OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT",
+        ):
+            monkeypatch.delenv(key, raising=False)
+        for key, value in (env or {}).items():
+            monkeypatch.setenv(key, value)
+
+        current = (
+            existing_provider
+            if existing_provider is not None
+            else opentelemetry.trace.ProxyTracerProvider()
+        )
+        installed = {"provider": current}
+        monkeypatch.setattr(
+            opentelemetry.trace,
+            "get_tracer_provider",
+            lambda: installed["provider"],
+        )
+        monkeypatch.setattr(
+            opentelemetry.trace,
+            "set_tracer_provider",
+            lambda provider: installed.update(provider=provider),
+        )
+        fake_session = requests.Session()
+        with (
+            mock.patch.object(
+                adk_template.requests_auth,
+                "AuthorizedSession",
+                return_value=fake_session,
+            ),
+            mock.patch(
+                "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+                ".OTLPSpanExporter"
+            ),
+        ):
+            adk_template._default_instrumentor_builder(
+                _TEST_PROJECT,
+                enable_tracing=True,
+            )
+        return installed["provider"], fake_session
+
+    def test_truncates_oversized_attributes_and_logs_4xx(self, monkeypatch):
+        """Bounds UTF-8/bytes/sequence attributes, respects env, logs 400."""
+        import opentelemetry.sdk.trace
+        from google.rpc import status_pb2
+
+        try:
+            from opentelemetry.exporter.otlp.proto.common._internal import (
+                _encode_value,
+            )
+        except ImportError:
+            _encode_value = None
+
+        provider, session = self._build_tracing(monkeypatch)
+        try:
+            assert provider._span_limits.max_attribute_length == 65472
+            forwarded = []
+            processor = provider._active_span_processor._span_processors[0]
+            with (
+                mock.patch.object(
+                    type(processor).__mro__[1],
+                    "on_end",
+                    lambda self, emitted: forwarded.append(emitted),
+                ),
+                mock.patch.object(adk_template, "_warn") as mock_warn,
+            ):
+                tracer = provider.get_tracer("test")
+                with tracer.start_as_current_span("small") as span:
+                    span.set_attribute("ok", "hello")
+                assert forwarded[0].attributes["ok"] == "hello"
+                mock_warn.assert_not_called()
+
+                with tracer.start_as_current_span("large") as span:
+                    span.set_attribute(
+                        "gcp.vertex.agent.tool_response",
+                        "中" * 30000,
+                    )
+                    span.set_attribute("seq", ["a" * 40000, "b" * 40000])
+
+            emitted = forwarded[1]
+            tool_resp = emitted.attributes["gcp.vertex.agent.tool_response"]
+            assert "\ufffd" not in tool_resp
+            assert len(tool_resp.encode("utf-8")) <= 65472
+            seq_val = emitted.attributes["seq"]
+            assert sum(len(s.encode("utf-8")) for s in seq_val) <= 65472
+            if _encode_value is not None:
+                for val in emitted.attributes.values():
+                    assert _encode_value(val).ByteSize() <= 65536
+            bounded_bytes = adk_template._truncate_attribute_value(b"x" * 70000)
+            assert len(bounded_bytes) == 65472
+            mock_warn.assert_called_once()
+
+            resp_400 = requests.Response()
+            resp_400.status_code = 400
+            resp_400.reason = "Bad Request"
+            resp_400.headers["Content-Type"] = "application/x-protobuf"
+            resp_400._content = status_pb2.Status(
+                code=3,
+                message="x" * 600,
+            ).SerializeToString()
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                session.hooks["response"][0](resp_400)
+            msg = mock_warn.call_args.args[0]
+            excerpt = msg.split("HTTP 400 Bad Request: ", 1)[1]
+            assert len(excerpt) == 512
+            assert excerpt.startswith("xxx")
+            assert excerpt.endswith("...")
+
+            resp_401 = requests.Response()
+            resp_401.status_code = 401
+            resp_401.reason = "Unauthorized"
+            resp_401._content = b"x"
+            with mock.patch.object(adk_template, "_warn") as mock_warn:
+                session.hooks["response"][0](resp_401)
+            mock_warn.assert_not_called()
+        finally:
+            provider.shutdown()
+
+        override_provider, _ = self._build_tracing(
+            monkeypatch,
+            env={"OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT": "2048"},
+        )
+        try:
+            limits = override_provider._span_limits
+            assert limits.max_span_attribute_length == 2048
+        finally:
+            override_provider.shutdown()
+
+        monkeypatch.delenv(
+            "OTEL_SPAN_ATTRIBUTE_VALUE_LENGTH_LIMIT",
+            raising=False,
+        )
+        existing = opentelemetry.sdk.trace.TracerProvider()
+        reused, _ = self._build_tracing(
+            monkeypatch,
+            existing_provider=existing,
+        )
+        try:
+            assert reused is existing
+            forwarded = []
+            processor = reused._active_span_processor._span_processors[0]
+            with (
+                mock.patch.object(
+                    type(processor).__mro__[1],
+                    "on_end",
+                    lambda self, emitted: forwarded.append(emitted),
+                ),
+                mock.patch.object(adk_template, "_warn"),
+            ):
+                with reused.get_tracer("test").start_as_current_span("s") as s:
+                    s.set_attribute("big", "a" * 70000)
+            assert len(forwarded[0].attributes["big"]) == 65472
+        finally:
+            reused.shutdown()
