@@ -2223,7 +2223,7 @@ class CustomCodeExecutionSpec(_common.BaseModel):
     )
     code_execution_region: Optional[str] = Field(
         default=None,
-        description="""Optional. The region to use for code execution. If set, the Code Execution Sandbox will be invoked in the specified region regardless of the request's originating region. Must be a region where the Code Execution Sandbox is available. For the current list of [supported regions](https://cloud.google.com/vertex-ai/generative-ai/docs/agent-engine/locations). If unset, the request's originating region is used; requests from regions where the sandbox is unavailable will fail with UNIMPLEMENTED.""",
+        description="""Optional. The region to use for code execution. If set, the Code Execution Sandbox will be invoked in the specified region regardless of the request's originating region. Must be a region where the Code Execution Sandbox is available. For the current list of [supported regions](https://cloud.google.com/vertex-ai/generative-ai/docs/agent-engine/locations). An unsupported region fails with INVALID_ARGUMENT. If unset, the request's originating region is used. Requests to the global location run in us-central1, and requests from other regions where the sandbox is unavailable fail with FAILED_PRECONDITION.""",
     )
 
 
@@ -2245,7 +2245,7 @@ class CustomCodeExecutionSpecDict(TypedDict, total=False):
   are available to the function as instance[field_name]."""
 
     code_execution_region: Optional[str]
-    """Optional. The region to use for code execution. If set, the Code Execution Sandbox will be invoked in the specified region regardless of the request's originating region. Must be a region where the Code Execution Sandbox is available. For the current list of [supported regions](https://cloud.google.com/vertex-ai/generative-ai/docs/agent-engine/locations). If unset, the request's originating region is used; requests from regions where the sandbox is unavailable will fail with UNIMPLEMENTED."""
+    """Optional. The region to use for code execution. If set, the Code Execution Sandbox will be invoked in the specified region regardless of the request's originating region. Must be a region where the Code Execution Sandbox is available. For the current list of [supported regions](https://cloud.google.com/vertex-ai/generative-ai/docs/agent-engine/locations). An unsupported region fails with INVALID_ARGUMENT. If unset, the request's originating region is used. Requests to the global location run in us-central1, and requests from other regions where the sandbox is unavailable fail with FAILED_PRECONDITION."""
 
 
 CustomCodeExecutionSpecOrDict = Union[
@@ -30494,6 +30494,10 @@ class AudioTranscription(_common.BaseModel):
         default=None,
         description="""Optional. Detailed word-level transcriptions and timing details. Present when `word_timestamp` is set.""",
     )
+    language_code: Optional[str] = Field(
+        default=None,
+        description="""Optional. Represents the [IETF BCP-47](https://en.wikipedia.org/wiki/IETF_language_tag) language code of the detected language for this audio segment (e.g. "en", "es"). Populated automatically in `VERBATIM` transcription mode.""",
+    )
 
 
 class AudioTranscriptionDict(TypedDict, total=False):
@@ -30507,6 +30511,9 @@ class AudioTranscriptionDict(TypedDict, total=False):
 
     words: Optional[list[AudioTranscriptionWordInfoDict]]
     """Optional. Detailed word-level transcriptions and timing details. Present when `word_timestamp` is set."""
+
+    language_code: Optional[str]
+    """Optional. Represents the [IETF BCP-47](https://en.wikipedia.org/wiki/IETF_language_tag) language code of the detected language for this audio segment (e.g. "en", "es"). Populated automatically in `VERBATIM` transcription mode."""
 
 
 AudioTranscriptionOrDict = Union[AudioTranscription, AudioTranscriptionDict]
