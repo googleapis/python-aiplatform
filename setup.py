@@ -82,7 +82,7 @@ vizier_extra_require = [
 
 prediction_extra_require = [
     "docker >= 5.0.3",
-    "fastapi >= 0.71.0, <=0.124.4",
+    "fastapi >= 0.71.0",
     "httpx >=0.23.0, <=0.28.1",  # Optional dependency of fastapi
     "starlette >= 0.17.1",
     "uvicorn[standard] >= 0.16.0",
@@ -91,7 +91,7 @@ prediction_extra_require = [
 endpoint_extra_require = ["requests >= 2.28.1", "requests-toolbelt <= 1.0.0"]
 
 private_endpoints_extra_require = [
-    "urllib3 >=1.21.1, <1.27",
+    "urllib3 >=1.21.1, <3.0.0",
     "requests >= 2.28.1",
 ]
 
@@ -233,7 +233,7 @@ llama_index_testing_extra_require = list(
 )
 
 # sentencepiece 0.2.3 ships protobuf 7.x generated code, which fails to import
-# with older protobuf runtimes (e.g. the protobuf <= 5.29.4 used in testing).
+# with older protobuf runtimes (e.g. protobuf 4.x/5.x used with TensorFlow).
 tokenization_extra_require = ["sentencepiece >= 0.2.0, < 0.2.3"]
 tokenization_testing_extra_require = [
     # sentencepiece has no Python 3.15 wheels yet and fails to build from source.
@@ -270,14 +270,12 @@ testing_extra_require = (
         # but can't specify extras in constraints files)
         "aiohttp",
         "bigframes; python_version>='3.10' and python_version<'3.14'",
-        # google-api-core 2.x is required since kfp requires protobuf > 4
         "google-api-core >= 2.27.0, < 3.0.0",
         "grpcio-testing",
         "grpcio-tools >= 1.63.0; python_version>='3.13'",
         "ipython",
         # Used by the offline store; previously only installed via mlflow.
         "jinja2",
-        "kfp >= 2.6.0, < 3.0.0; python_version<'3.13'",
         "pytest-asyncio",
         "pytest-cov",
         "mock",
@@ -287,8 +285,6 @@ testing_extra_require = (
         "scikit-learn; python_version>'3.10'",
         # Lazy import requires > 2.12.0
         "tensorflow >= 2.14.1, < 3.0.0; python_version<'3.13'",
-        "protobuf >= 5.29.4; python_version>='3.14'",
-        "protobuf <= 5.29.4; python_version<'3.14'",
         "torch >= 2.2.0; python_version<'3.13'",
         "requests-toolbelt <= 1.0.0",
         "immutabledict",

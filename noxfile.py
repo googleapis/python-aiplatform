@@ -95,7 +95,9 @@ SYSTEM_TEST_STANDARD_DEPENDENCIES = [
     "pytest",
     "google-cloud-testutils",
 ]
-SYSTEM_TEST_EXTERNAL_DEPENDENCIES = []
+SYSTEM_TEST_EXTERNAL_DEPENDENCIES = [
+    "kfp >= 2.6.0, < 3.0.0; python_version<'3.13'",
+]
 SYSTEM_TEST_LOCAL_DEPENDENCIES = []
 SYSTEM_TEST_DEPENDENCIES = []
 SYSTEM_TEST_EXTRAS = [
@@ -622,9 +624,6 @@ def install_systemtest_dependencies(session, *constraints):
 
     session.install(*SYSTEM_TEST_STANDARD_DEPENDENCIES, *constraints)
 
-    if SYSTEM_TEST_EXTERNAL_DEPENDENCIES:
-        session.install(*SYSTEM_TEST_EXTERNAL_DEPENDENCIES, *constraints)
-
     if SYSTEM_TEST_LOCAL_DEPENDENCIES:
         session.install("-e", *SYSTEM_TEST_LOCAL_DEPENDENCIES, *constraints)
 
@@ -638,10 +637,8 @@ def install_systemtest_dependencies(session, *constraints):
     else:
         extras = []
 
-    if extras:
-        session.install("-e", f".[{','.join(extras)}]", *constraints)
-    else:
-        session.install("-e", ".", *constraints)
+    pkg_spec = f".[{','.join(extras)}]" if extras else "."
+    session.install("-e", pkg_spec, *SYSTEM_TEST_EXTERNAL_DEPENDENCIES, *constraints)
 
 
 @nox.session(python=SYSTEM_TEST_PYTHON_VERSIONS)
