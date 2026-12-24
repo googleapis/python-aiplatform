@@ -1,5 +1,31 @@
 # Changelog
 
+## [2.14.0](https://github.com/googleapis/python-aiplatform/compare/v2.13.0...v2.14.0) (2026-12-24)
+
+
+### Features
+
+* Add universe_domain support to aiplatform.init and client creation ([25a7144](https://github.com/googleapis/python-aiplatform/commit/25a7144c812a1700dff7b8153d78e871cedd1a15))
+* Update discovery doc ([137e0dd](https://github.com/googleapis/python-aiplatform/commit/137e0dd8eb1b6fc637a1f6e30a509f10c1cc1180))
+
+
+### Bug Fixes
+
+* Bound OTLP span attribute sizes and log HTTP 4xx details in ADK templates ([3ae5763](https://github.com/googleapis/python-aiplatform/commit/3ae57639ec0bacad6638323f40025994c1fb682f))
+* **deps:** Relax fastapi and urllib3 upper bounds in prediction and private_endpoints extras ([a62cf68](https://github.com/googleapis/python-aiplatform/commit/a62cf68fc9f194f3fe62a5bf7ee9647ace3df8b5))
+* **deps:** Relax tensorboard-plugin-profile upper bound to &lt;3.0.0 ([6fa8ce1](https://github.com/googleapis/python-aiplatform/commit/6fa8ce185fd470981f0138d967a54036cf3e8148))
+* GenAI Client(evals) - Fix Pydantic 2.12 deprecation warning from Metric.validate_name ([a023d73](https://github.com/googleapis/python-aiplatform/commit/a023d73430c9940a6ec6a41fb59c6cbd340c1495))
+* GenAI Client(evals) - Fix the standard deviation of Harbor rewards in get_evaluation_run ([bcefa4f](https://github.com/googleapis/python-aiplatform/commit/bcefa4f2d3abc7db7830a63fb389d8277484c4ba))
+* GenAI Client(evals) - Skip agent config fetch when an interaction has no agent ([95787e6](https://github.com/googleapis/python-aiplatform/commit/95787e62a7b2480b561164dd162a5a6fa017eed7))
+* GenAI Client(evals) - Sort Harbor summary metrics by name and use the item error for an empty candidate error ([1c7263a](https://github.com/googleapis/python-aiplatform/commit/1c7263ac9cb549397e1772adcbe740f9c166792c))
+* Preserve artifact version 0 in AdkApp response serialization ([89d325b](https://github.com/googleapis/python-aiplatform/commit/89d325bcb2ee0bbad9e0e529a7f6929d107813e8))
+* Preserve env vars when updating ADK agents without env_vars ([3c63de9](https://github.com/googleapis/python-aiplatform/commit/3c63de9f460280530590f388dc37e8cb19f122e2))
+
+
+### Documentation
+
+* Update discovery doc ([c96a4e6](https://github.com/googleapis/python-aiplatform/commit/c96a4e6e30a22feb40e15729342367e5f50d0614))
+
 ## [2.13.0](https://github.com/googleapis/python-aiplatform/compare/v2.12.0...v2.13.0) (2026-12-15)
 
 
