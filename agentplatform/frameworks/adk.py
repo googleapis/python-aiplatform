@@ -2645,16 +2645,18 @@ class AdkApp:
     def _get_project_id(self, project: str) -> Optional[str]:
         if project and str(project).isdigit():
             try:
-                from google.cloud.aiplatform.utils import (
-                    resource_manager_utils,
-                )
+                try:
+                    from google.cloud.aiplatform.utils import resource_manager_utils
+                except ImportError:
+                    # The standalone agentplatform package does not depend on
+                    # google-cloud-aiplatform or its configured credentials.
+                    from google.cloud.resourcemanager_v3 import ProjectsClient
+
+                    with ProjectsClient() as client:
+                        return client.get_project(name=f"projects/{project}").project_id
 
                 return resource_manager_utils.get_project_id(project)
-            # This runs from set_up() on the Agent Runtime cold-start path, so
-            # anything escaping here kills the uvicorn worker before it serves.
-            # The lookup is cosmetic -- every caller works with the project
-            # number -- so fail open on everything, including the import
-            # failing when google-cloud-aiplatform is not installed.
+            # A telemetry lookup failure must not prevent worker startup.
             except Exception as e:  # pylint: disable=broad-exception-caught
                 _warn(
                     "Failed to convert project number to project ID, proceeding"
