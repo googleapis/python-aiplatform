@@ -19,6 +19,7 @@ import importlib.util
 import json
 import sys
 import threading
+import types
 from typing import List, Optional
 
 import pytest
@@ -86,10 +87,10 @@ def _find_child_modules(root_module):
 @pytest.fixture
 def tf_profile_plugin_mock():
     """Mock the tensorboard profile plugin"""
-    import tensorboard_plugin_profile.profile_plugin
+    from tensorboard_plugin_profile import profile_plugin
 
     with mock.patch.object(
-        tensorboard_plugin_profile.profile_plugin.ProfilePlugin, "capture_route"
+        profile_plugin.ProfilePlugin, "capture_route"
     ) as profile_mock:
         profile_mock.return_value = (
             wrappers.Response(
@@ -380,7 +381,7 @@ class TestInitializer(unittest.TestCase):
         # Modules to be mocked out
         for mock_module in [
             "tensorflow",
-            "tensorboard_plugin_profile.profile_plugin",
+            "tensorboard_plugin_profile",
             "werkzeug",
         ]:
             with self.subTest():
@@ -390,6 +391,35 @@ class TestInitializer(unittest.TestCase):
                             "google.cloud.aiplatform.training_utils.cloud_profiler"
                         )
                     assert "Could not load the cloud profiler" in cm.exception.msg
+
+    def testImportPassthroughPackage(self):
+        # tensorboard-plugin-profile >= 2.20 re-exports profile_plugin as a
+        # package attribute from xprof without a profile_plugin submodule.
+        root_mod = "google.cloud.aiplatform.training_utils.cloud_profiler"
+        saved_modules = {
+            mod: sys.modules.pop(mod) for mod in _find_child_modules(root_mod)
+        }
+        pkg_name = "tensorboard_plugin_profile"
+        fake_profile_plugin_cls = object()
+        fake_pkg = types.ModuleType(pkg_name)
+        fake_pkg.__path__ = []
+        fake_pkg.profile_plugin = types.SimpleNamespace(
+            ProfilePlugin=fake_profile_plugin_cls,
+        )
+        try:
+            with mock.patch.dict(
+                "sys.modules",
+                {
+                    pkg_name: fake_pkg,
+                    f"{pkg_name}.profile_plugin": None,
+                },
+            ):
+                reloaded = importlib.import_module(tf_profiler.__name__)
+                assert reloaded.ProfilePlugin is fake_profile_plugin_cls
+        finally:
+            for mod in _find_child_modules(root_mod):
+                del sys.modules[mod]
+            sys.modules.update(saved_modules)
 
     def test_build_plugin_fail_initialize(self):
         plugin = _create_mock_plugin()

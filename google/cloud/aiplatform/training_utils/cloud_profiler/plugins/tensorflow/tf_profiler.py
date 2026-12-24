@@ -23,9 +23,9 @@ from google.cloud.aiplatform.training_utils.cloud_profiler import (
 
 try:
     import tensorflow as tf
-    from tensorboard_plugin_profile.profile_plugin import (
-        ProfilePlugin,
-    )
+    from tensorboard_plugin_profile import profile_plugin
+
+    ProfilePlugin = profile_plugin.ProfilePlugin
 except ImportError as err:
     raise ImportError(cloud_profiler_utils.import_error_msg) from err
 

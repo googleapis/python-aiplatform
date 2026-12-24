@@ -20,3 +20,4 @@ google-adk==0.0.2
 sentencepiece<0.2.3 # 0.2.3 ships protobuf 7 gencode, which fails with protobuf<=5.29.4 on Python<3.14
 litellm==1.106.6
 tensorflow==2.14.1 # Legacy TF/Keras 2 tests run on Python 3.10
+tensorboard-plugin-profile<2.20.0 # 2.20.6+ (xprof) imports protobuf.runtime_version (>=5.26), incompatible with tensorflow==2.14.1 (protobuf<5); 2.20.0-2.20.5 require packaging>=25.0
