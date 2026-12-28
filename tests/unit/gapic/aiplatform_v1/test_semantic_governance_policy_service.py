@@ -1190,6 +1190,7 @@ def test_get_semantic_governance_policy(request_type, transport: str = 'grpc'):
             natural_language_constraint='natural_language_constraint_value',
             agent='agent_value',
             agent_identity='agent_identity_value',
+            dry_run=True,
         )
         response = client.get_semantic_governance_policy(request)
 
@@ -1208,6 +1209,7 @@ def test_get_semantic_governance_policy(request_type, transport: str = 'grpc'):
     assert response.natural_language_constraint == 'natural_language_constraint_value'
     assert response.agent == 'agent_value'
     assert response.agent_identity == 'agent_identity_value'
+    assert response.dry_run is True
 
 
 def test_get_semantic_governance_policy_non_empty_request_with_auto_populated_field():
@@ -1332,6 +1334,7 @@ async def test_get_semantic_governance_policy_async(request_type, transport: str
             natural_language_constraint='natural_language_constraint_value',
             agent='agent_value',
             agent_identity='agent_identity_value',
+            dry_run=True,
         ))
         response = await client.get_semantic_governance_policy(request)
 
@@ -1350,6 +1353,7 @@ async def test_get_semantic_governance_policy_async(request_type, transport: str
     assert response.natural_language_constraint == 'natural_language_constraint_value'
     assert response.agent == 'agent_value'
     assert response.agent_identity == 'agent_identity_value'
+    assert response.dry_run is True
 
 def test_get_semantic_governance_policy_field_headers():
     client = SemanticGovernancePolicyServiceClient(
@@ -3823,6 +3827,7 @@ async def test_get_semantic_governance_policy_empty_call_grpc_asyncio():
             natural_language_constraint='natural_language_constraint_value',
             agent='agent_value',
             agent_identity='agent_identity_value',
+            dry_run=True,
         ))
         await client.get_semantic_governance_policy(request=None)
 
@@ -3952,7 +3957,7 @@ def test_create_semantic_governance_policy_rest_call_success(request_type):
 
     # send a request that will satisfy transcoding
     request_init = {'parent': 'projects/sample1/locations/sample2'}
-    request_init["semantic_governance_policy"] = {'name': 'name_value', 'create_time': {'seconds': 751, 'nanos': 543}, 'update_time': {}, 'etag': 'etag_value', 'display_name': 'display_name_value', 'description': 'description_value', 'natural_language_constraint': 'natural_language_constraint_value', 'agent': 'agent_value', 'mcp_tools': [{'mcp_server': 'mcp_server_value', 'tools': ['tools_value1', 'tools_value2']}], 'agent_identity': 'agent_identity_value', 'agent_response_customization': {'denial_message': 'denial_message_value'}}
+    request_init["semantic_governance_policy"] = {'name': 'name_value', 'create_time': {'seconds': 751, 'nanos': 543}, 'update_time': {}, 'etag': 'etag_value', 'display_name': 'display_name_value', 'description': 'description_value', 'natural_language_constraint': 'natural_language_constraint_value', 'agent': 'agent_value', 'mcp_tools': [{'mcp_server': 'mcp_server_value', 'tools': ['tools_value1', 'tools_value2']}], 'agent_identity': 'agent_identity_value', 'agent_response_customization': {'denial_message': 'denial_message_value'}, 'dry_run': True}
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
     # See https://github.com/googleapis/gapic-generator-python/issues/1748
@@ -4130,6 +4135,7 @@ def test_get_semantic_governance_policy_rest_call_success(request_type):
               natural_language_constraint='natural_language_constraint_value',
               agent='agent_value',
               agent_identity='agent_identity_value',
+              dry_run=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -4153,6 +4159,7 @@ def test_get_semantic_governance_policy_rest_call_success(request_type):
     assert response.natural_language_constraint == 'natural_language_constraint_value'
     assert response.agent == 'agent_value'
     assert response.agent_identity == 'agent_identity_value'
+    assert response.dry_run is True
 
 
 @pytest.mark.parametrize("null_interceptor", [True, False])
@@ -4341,7 +4348,7 @@ def test_update_semantic_governance_policy_rest_call_success(request_type):
 
     # send a request that will satisfy transcoding
     request_init = {'semantic_governance_policy': {'name': 'projects/sample1/locations/sample2/semanticGovernancePolicies/sample3'}}
-    request_init["semantic_governance_policy"] = {'name': 'projects/sample1/locations/sample2/semanticGovernancePolicies/sample3', 'create_time': {'seconds': 751, 'nanos': 543}, 'update_time': {}, 'etag': 'etag_value', 'display_name': 'display_name_value', 'description': 'description_value', 'natural_language_constraint': 'natural_language_constraint_value', 'agent': 'agent_value', 'mcp_tools': [{'mcp_server': 'mcp_server_value', 'tools': ['tools_value1', 'tools_value2']}], 'agent_identity': 'agent_identity_value', 'agent_response_customization': {'denial_message': 'denial_message_value'}}
+    request_init["semantic_governance_policy"] = {'name': 'projects/sample1/locations/sample2/semanticGovernancePolicies/sample3', 'create_time': {'seconds': 751, 'nanos': 543}, 'update_time': {}, 'etag': 'etag_value', 'display_name': 'display_name_value', 'description': 'description_value', 'natural_language_constraint': 'natural_language_constraint_value', 'agent': 'agent_value', 'mcp_tools': [{'mcp_server': 'mcp_server_value', 'tools': ['tools_value1', 'tools_value2']}], 'agent_identity': 'agent_identity_value', 'agent_response_customization': {'denial_message': 'denial_message_value'}, 'dry_run': True}
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
     # See https://github.com/googleapis/gapic-generator-python/issues/1748
@@ -5279,7 +5286,7 @@ async def test_create_semantic_governance_policy_rest_asyncio_call_success(reque
 
     # send a request that will satisfy transcoding
     request_init = {'parent': 'projects/sample1/locations/sample2'}
-    request_init["semantic_governance_policy"] = {'name': 'name_value', 'create_time': {'seconds': 751, 'nanos': 543}, 'update_time': {}, 'etag': 'etag_value', 'display_name': 'display_name_value', 'description': 'description_value', 'natural_language_constraint': 'natural_language_constraint_value', 'agent': 'agent_value', 'mcp_tools': [{'mcp_server': 'mcp_server_value', 'tools': ['tools_value1', 'tools_value2']}], 'agent_identity': 'agent_identity_value', 'agent_response_customization': {'denial_message': 'denial_message_value'}}
+    request_init["semantic_governance_policy"] = {'name': 'name_value', 'create_time': {'seconds': 751, 'nanos': 543}, 'update_time': {}, 'etag': 'etag_value', 'display_name': 'display_name_value', 'description': 'description_value', 'natural_language_constraint': 'natural_language_constraint_value', 'agent': 'agent_value', 'mcp_tools': [{'mcp_server': 'mcp_server_value', 'tools': ['tools_value1', 'tools_value2']}], 'agent_identity': 'agent_identity_value', 'agent_response_customization': {'denial_message': 'denial_message_value'}, 'dry_run': True}
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
     # See https://github.com/googleapis/gapic-generator-python/issues/1748
@@ -5464,6 +5471,7 @@ async def test_get_semantic_governance_policy_rest_asyncio_call_success(request_
               natural_language_constraint='natural_language_constraint_value',
               agent='agent_value',
               agent_identity='agent_identity_value',
+              dry_run=True,
         )
 
         # Wrap the value into a proper Response obj
@@ -5487,6 +5495,7 @@ async def test_get_semantic_governance_policy_rest_asyncio_call_success(request_
     assert response.natural_language_constraint == 'natural_language_constraint_value'
     assert response.agent == 'agent_value'
     assert response.agent_identity == 'agent_identity_value'
+    assert response.dry_run is True
 
 
 @pytest.mark.asyncio
@@ -5689,7 +5698,7 @@ async def test_update_semantic_governance_policy_rest_asyncio_call_success(reque
 
     # send a request that will satisfy transcoding
     request_init = {'semantic_governance_policy': {'name': 'projects/sample1/locations/sample2/semanticGovernancePolicies/sample3'}}
-    request_init["semantic_governance_policy"] = {'name': 'projects/sample1/locations/sample2/semanticGovernancePolicies/sample3', 'create_time': {'seconds': 751, 'nanos': 543}, 'update_time': {}, 'etag': 'etag_value', 'display_name': 'display_name_value', 'description': 'description_value', 'natural_language_constraint': 'natural_language_constraint_value', 'agent': 'agent_value', 'mcp_tools': [{'mcp_server': 'mcp_server_value', 'tools': ['tools_value1', 'tools_value2']}], 'agent_identity': 'agent_identity_value', 'agent_response_customization': {'denial_message': 'denial_message_value'}}
+    request_init["semantic_governance_policy"] = {'name': 'projects/sample1/locations/sample2/semanticGovernancePolicies/sample3', 'create_time': {'seconds': 751, 'nanos': 543}, 'update_time': {}, 'etag': 'etag_value', 'display_name': 'display_name_value', 'description': 'description_value', 'natural_language_constraint': 'natural_language_constraint_value', 'agent': 'agent_value', 'mcp_tools': [{'mcp_server': 'mcp_server_value', 'tools': ['tools_value1', 'tools_value2']}], 'agent_identity': 'agent_identity_value', 'agent_response_customization': {'denial_message': 'denial_message_value'}, 'dry_run': True}
     # The version of a generated dependency at test runtime may differ from the version used during generation.
     # Delete any fields which are not present in the current runtime dependency
     # See https://github.com/googleapis/gapic-generator-python/issues/1748
