@@ -1488,6 +1488,306 @@ class TestAgentEngine:
             ),
         )
 
+    @pytest.mark.usefixtures(
+        "cloud_storage_create_bucket_mock",
+        "tarfile_open_mock",
+        "cloudpickle_dump_mock",
+        "cloudpickle_load_mock",
+        "importlib_metadata_version_mock",
+        "get_agent_engine_mock",
+        "get_gca_resource_mock",
+    )
+    @pytest.mark.parametrize(
+        "service_account,identity_type,should_warn",
+        [
+            (None, None, True),
+            ("", None, True),
+            (None, _TEST_SERVICE_ACCOUNT_IDENTITY_TYPE, True),
+            (_TEST_CUSTOM_SERVICE_ACCOUNT, None, False),
+            (
+                _TEST_CUSTOM_SERVICE_ACCOUNT,
+                _TEST_SERVICE_ACCOUNT_IDENTITY_TYPE,
+                False,
+            ),
+            (None, _TEST_AGENT_IDENTITY_TYPE, False),
+            (None, "AGENT_IDENTITY", False),
+        ],
+    )
+    def test_create_agent_engine_default_service_agent_warning(
+        self,
+        create_agent_engine_mock,  # pylint: disable=redefined-outer-name
+        service_account,
+        identity_type,
+        should_warn,
+    ):
+        """Verifies default service agent deploy-time warning behavior."""
+        logger = _agent_engines._LOGGER  # pylint: disable=protected-access
+        with mock.patch.object(
+            logger,
+            "warning",
+            wraps=logger.warning,
+        ) as warning_mock:
+            agent_engines.create(
+                self.test_agent,
+                display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                requirements=_TEST_AGENT_ENGINE_REQUIREMENTS,
+                extra_packages=[_TEST_AGENT_ENGINE_EXTRA_PACKAGE_PATH],
+                service_account=service_account,
+                identity_type=identity_type,
+            )
+
+        warning_messages = [
+            call.args[0] for call in warning_mock.call_args_list if call.args
+        ]
+        matched = any(
+            "gcp-sa-aiplatform-re.iam.gserviceaccount.com" in msg
+            for msg in warning_messages
+        )
+        assert matched is should_warn
+        if service_account is not None and not service_account.strip():
+            call_kwargs = create_agent_engine_mock.call_args.kwargs
+            created_re = call_kwargs["reasoning_engine"]
+            assert "service_account" not in created_re.spec
+
+    @pytest.mark.usefixtures(
+        "get_agent_engine_mock",
+        "get_gca_resource_mock",
+    )
+    @pytest.mark.parametrize(
+        "service_account,identity_type,expect_spec",
+        [
+            (None, None, False),
+            ("", None, False),
+            (None, _TEST_AGENT_IDENTITY_TYPE, True),
+            (_TEST_CUSTOM_SERVICE_ACCOUNT, None, True),
+        ],
+    )
+    def test_create_lightweight_agent_engine_identity_and_warning(
+        self,
+        create_agent_engine_mock,  # pylint: disable=redefined-outer-name
+        service_account,
+        identity_type,
+        expect_spec,
+    ):
+        """Verifies lightweight create preserves identity and does not warn."""
+        logger = _agent_engines._LOGGER  # pylint: disable=protected-access
+        with mock.patch.object(
+            logger,
+            "warning",
+            wraps=logger.warning,
+        ) as warning_mock:
+            agent_engines.create(
+                agent_engine=None,
+                display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                service_account=service_account,
+                identity_type=identity_type,
+            )
+
+        warning_messages = [
+            call.args[0] for call in warning_mock.call_args_list if call.args
+        ]
+        assert not any(
+            "gcp-sa-aiplatform-re.iam.gserviceaccount.com" in msg
+            for msg in warning_messages
+        )
+        call_kwargs = create_agent_engine_mock.call_args.kwargs
+        created_re = call_kwargs["reasoning_engine"]
+        assert ("spec" in created_re) is expect_spec
+        if expect_spec:
+            if service_account is not None and service_account.strip():
+                assert created_re.spec.service_account == service_account
+            else:
+                assert "service_account" not in created_re.spec
+            if identity_type is not None:
+                assert created_re.spec.identity_type == identity_type
+
+    @pytest.mark.usefixtures(
+        "create_agent_engine_mock",
+        "cloud_storage_create_bucket_mock",
+        "tarfile_open_mock",
+        "cloudpickle_dump_mock",
+        "cloudpickle_load_mock",
+        "importlib_metadata_version_mock",
+        "get_agent_engine_mock",
+        "get_gca_resource_mock",
+    )
+    @pytest.mark.parametrize(
+        "existing_sa,existing_id_type,update_kwargs,expected_prefix",
+        [
+            (
+                None,
+                None,
+                {"identity_type": _TEST_SERVICE_ACCOUNT_IDENTITY_TYPE},
+                "Updating `identity_type`",
+            ),
+            (
+                "",
+                None,
+                {"identity_type": "IDENTITY_TYPE_UNSPECIFIED"},
+                "Updating `identity_type`",
+            ),
+            (
+                _TEST_CUSTOM_SERVICE_ACCOUNT,
+                None,
+                {"identity_type": _TEST_SERVICE_ACCOUNT_IDENTITY_TYPE},
+                None,
+            ),
+            (
+                None,
+                None,
+                {"identity_type": _TEST_AGENT_IDENTITY_TYPE},
+                None,
+            ),
+            (
+                _TEST_CUSTOM_SERVICE_ACCOUNT,
+                None,
+                {"service_account": ""},
+                "Clearing `service_account`",
+            ),
+            (
+                None,
+                _TEST_AGENT_IDENTITY_TYPE,
+                {"service_account": ""},
+                None,
+            ),
+            (
+                _TEST_CUSTOM_SERVICE_ACCOUNT,
+                None,
+                {
+                    "display_name": _TEST_AGENT_ENGINE_DISPLAY_NAME,
+                    "service_account": "",
+                },
+                "Clearing `service_account`",
+            ),
+            (
+                None,
+                None,
+                {"display_name": _TEST_AGENT_ENGINE_DISPLAY_NAME},
+                None,
+            ),
+        ],
+    )
+    def test_update_agent_engine_default_service_agent_warning(
+        self,
+        update_agent_engine_mock,  # pylint: disable=redefined-outer-name
+        existing_sa,
+        existing_id_type,
+        update_kwargs,
+        expected_prefix,
+    ):
+        """Verifies default service agent warnings on AgentEngine.update."""
+        test_agent_engine = _generate_agent_engine_to_update()
+        spec_kwargs = {}
+        if existing_sa:
+            spec_kwargs["service_account"] = existing_sa
+        if existing_id_type is not None:
+            spec_kwargs["identity_type"] = existing_id_type
+        resource = types.ReasoningEngine(
+            name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+            spec=types.ReasoningEngineSpec(**spec_kwargs),
+        )
+        setattr(test_agent_engine, "_gca_resource", resource)
+        logger = _agent_engines._LOGGER  # pylint: disable=protected-access
+        with mock.patch.object(
+            logger,
+            "warning",
+            wraps=logger.warning,
+        ) as warning_mock:
+            test_agent_engine.update(**update_kwargs)
+
+        warning_messages = [
+            call.args[0] for call in warning_mock.call_args_list if call.args
+        ]
+        matched = [
+            msg
+            for msg in warning_messages
+            if "gcp-sa-aiplatform-re.iam.gserviceaccount.com" in msg
+        ]
+        if expected_prefix is None:
+            assert not matched
+        else:
+            assert any(expected_prefix in msg for msg in matched)
+        sa_arg = update_kwargs.get("service_account")
+        if sa_arg is not None and not sa_arg:
+            req = update_agent_engine_mock.call_args.kwargs["request"]
+            assert "service_account" not in req.reasoning_engine.spec
+            assert "spec.service_account" in req.update_mask.paths
+
+    @pytest.mark.usefixtures(
+        "create_agent_engine_mock",
+        "update_agent_engine_mock",
+        "cloud_storage_create_bucket_mock",
+        "tarfile_open_mock",
+        "cloudpickle_dump_mock",
+        "cloudpickle_load_mock",
+        "importlib_metadata_version_mock",
+        "get_agent_engine_mock",
+        "get_gca_resource_mock",
+    )
+    @pytest.mark.parametrize(
+        "existing_sa,existing_id_type,should_warn",
+        [
+            (None, None, True),
+            (_TEST_CUSTOM_SERVICE_ACCOUNT, None, False),
+            (None, _TEST_AGENT_IDENTITY_TYPE, False),
+        ],
+    )
+    def test_update_deploy_agent_warns_only_for_default_sa(
+        self,
+        existing_sa,
+        existing_id_type,
+        should_warn,
+    ):
+        """Warns when deploying code onto a default-SA lightweight engine."""
+        test_agent_engine = _generate_agent_engine_to_update()
+        spec_kwargs = {}
+        if existing_sa:
+            spec_kwargs["service_account"] = existing_sa
+        if existing_id_type is not None:
+            spec_kwargs["identity_type"] = existing_id_type
+        resource = types.ReasoningEngine(
+            name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+            spec=types.ReasoningEngineSpec(**spec_kwargs),
+        )
+        setattr(test_agent_engine, "_gca_resource", resource)
+        logger = _agent_engines._LOGGER  # pylint: disable=protected-access
+        with mock.patch.object(
+            logger,
+            "warning",
+            wraps=logger.warning,
+        ) as warning_mock:
+            test_agent_engine.update(agent_engine=self.test_agent)
+
+        warning_messages = [
+            call.args[0] for call in warning_mock.call_args_list if call.args
+        ]
+        matched = any(
+            "gcp-sa-aiplatform-re.iam.gserviceaccount.com" in msg
+            for msg in warning_messages
+        )
+        assert matched is should_warn
+
+    @pytest.mark.parametrize("service_account", [" ", "   ", "\t"])
+    def test_whitespace_service_account_raises(self, service_account):
+        """Rejects non-empty whitespace-only service_account fail-closed."""
+        with pytest.raises(ValueError, match="whitespace-only"):
+            agent_engines.create(
+                agent_engine=None,
+                display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                service_account=service_account,
+            )
+
+        with pytest.raises(ValueError, match="whitespace-only"):
+            agent_engines.create(
+                self.test_agent,
+                display_name=_TEST_AGENT_ENGINE_DISPLAY_NAME,
+                service_account=service_account,
+            )
+
+        test_agent_engine = _generate_agent_engine_to_update()
+        with pytest.raises(ValueError, match="whitespace-only"):
+            test_agent_engine.update(service_account=service_account)
+
     def test_create_agent_engine_with_psc_interface_config(
         self,
         create_agent_engine_mock,

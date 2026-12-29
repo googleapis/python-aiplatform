@@ -2537,6 +2537,15 @@ class AgentEngines(_api_module.BaseModule):
                     update_masks.append("spec.agent_card")
             update_masks.append("spec.agent_framework")
 
+        if (
+            isinstance(service_account, str)
+            and service_account
+            and not service_account.strip()
+        ):
+            raise ValueError("`service_account` must not be whitespace-only.")
+        has_custom_sa = False
+        if isinstance(service_account, str):
+            has_custom_sa = bool(service_account)
         if identity_type is not None or service_account is not None:
             if agent_engine_spec is None:
                 agent_engine_spec = {}
@@ -2545,10 +2554,60 @@ class AgentEngines(_api_module.BaseModule):
                 agent_engine_spec["identity_type"] = identity_type
                 update_masks.append("spec.identity_type")
             if service_account is not None:
-                # Clear the field in case of empty service_account.
-                if service_account:
+                # Clear the field in case of empty string service_account.
+                if has_custom_sa:
                     agent_engine_spec["service_account"] = service_account
                 update_masks.append("spec.service_account")
+
+        is_agent_identity = identity_type == types.IdentityType.AGENT_IDENTITY
+        if isinstance(identity_type, str):
+            is_agent_identity = identity_type.upper() == "AGENT_IDENTITY"
+        deploying_on_create = mode == "create" and has_code_or_container_spec
+        updating_identity = mode == "update" and (
+            service_account is not None or identity_type is not None
+        )
+        if (deploying_on_create or updating_identity) and not (
+            has_custom_sa or is_agent_identity
+        ):
+            default_sa_guidance = (
+                "That default service agent is shared across all "
+                "default-configured engines in the project and inherits "
+                "any permissions or secrets granted to it. For "
+                "least-privilege isolation, specify a dedicated custom "
+                "`service_account` or `identity_type='AGENT_IDENTITY'`."
+            )
+            if mode == "update" and service_account is None:
+                logger.warning(
+                    "Updating `identity_type` without a custom "
+                    "`service_account` will run this Agent Engine "
+                    "under the default Vertex AI Reasoning Engine "
+                    "Service Agent (`service-{project_number}"
+                    "@gcp-sa-aiplatform-re.iam.gserviceaccount.com`) "
+                    "unless a custom `service_account` is already "
+                    "configured. %s",
+                    default_sa_guidance,
+                )
+            elif mode == "update":
+                logger.warning(
+                    "Clearing `service_account` without "
+                    "`identity_type='AGENT_IDENTITY'` will run this Agent "
+                    "Engine under the default Vertex AI Reasoning Engine "
+                    "Service Agent (`service-{project_number}"
+                    "@gcp-sa-aiplatform-re.iam.gserviceaccount.com`) "
+                    "unless `identity_type='AGENT_IDENTITY'` is already "
+                    "configured. %s",
+                    default_sa_guidance,
+                )
+            else:
+                logger.warning(
+                    "No `service_account` or "
+                    "`identity_type='AGENT_IDENTITY'` was specified. "
+                    "This Agent Engine will run under the default "
+                    "Vertex AI Reasoning Engine Service Agent "
+                    "(`service-{project_number}"
+                    "@gcp-sa-aiplatform-re.iam.gserviceaccount.com`). %s",
+                    default_sa_guidance,
+                )
 
         if build_config is not None:
             if agent_engine_spec is None:

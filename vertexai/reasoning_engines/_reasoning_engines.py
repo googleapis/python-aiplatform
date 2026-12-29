@@ -341,10 +341,15 @@ class ReasoningEngine(base.VertexAiResourceNounWithFutureManager):
             reasoning_engine, _get_registered_operations(reasoning_engine)
         )
         reasoning_engine_spec.class_methods.extend(class_methods_spec)
+        _validate_service_account_or_raise(service_account)
         if service_account:
             reasoning_engine_spec.service_account = service_account
         if identity_type is not None:
             reasoning_engine_spec.identity_type = identity_type
+        _warn_if_default_service_agent(
+            service_account=service_account,
+            identity_type=identity_type,
+        )
         operation_future = sdk_resource.api_client.create_reasoning_engine(
             parent=initializer.global_config.common_location_path(
                 project=sdk_resource.project, location=sdk_resource.location
@@ -484,7 +489,7 @@ class ReasoningEngine(base.VertexAiResourceNounWithFutureManager):
                 extra_packages,
                 display_name,
                 description,
-                service_account,
+                service_account is not None,
                 identity_type is not None,
             ]
         ):
@@ -531,6 +536,23 @@ class ReasoningEngine(base.VertexAiResourceNounWithFutureManager):
             service_account=service_account,
             identity_type=identity_type,
         )
+        existing_spec = getattr(self._gca_resource, "spec", None)
+        existing_sa = getattr(existing_spec, "service_account", None)
+        has_existing_sa = False
+        if isinstance(existing_sa, str):
+            has_existing_sa = bool(existing_sa.strip())
+        existing_id_type = getattr(existing_spec, "identity_type", None)
+        has_existing_agent_id = _is_agent_identity_type(existing_id_type)
+        clearing_sa = service_account is not None and (
+            identity_type is not None or not has_existing_agent_id
+        )
+        downgrading_id = identity_type is not None and not has_existing_sa
+        if clearing_sa or downgrading_id:
+            _warn_if_default_service_agent(
+                service_account=service_account,
+                identity_type=identity_type,
+                mode="update",
+            )
         operation_future = self.api_client.update_reasoning_engine(
             request=update_request
         )
@@ -597,6 +619,18 @@ def _validate_staging_bucket_or_raise(staging_bucket: str) -> str:
         raise ValueError(f"{staging_bucket=} must start with `gs://`")
 
 
+def _validate_service_account_or_raise(
+    service_account: Optional[str],
+) -> None:
+    """Raises ValueError if service_account is non-empty whitespace-only."""
+    if (
+        isinstance(service_account, str)
+        and service_account
+        and not service_account.strip()
+    ):
+        raise ValueError("`service_account` must not be whitespace-only.")
+
+
 def _validate_identity_type_or_raise(
     identity_type: Optional[Union[str, aip_types.ReasoningEngineSpec.IdentityType]],
     service_account: Optional[str],
@@ -609,9 +643,11 @@ def _validate_identity_type_or_raise(
             Engine.
 
     Raises:
-        ValueError: If `identity_type` is `AGENT_IDENTITY` and `service_account`
-        is also specified, because the two are mutually exclusive.
+        ValueError: If `service_account` is whitespace-only, or if
+        `identity_type` is `AGENT_IDENTITY` and `service_account` is also
+        specified, because the two are mutually exclusive.
     """
+    _validate_service_account_or_raise(service_account)
     if (
         identity_type
         in (
@@ -624,6 +660,67 @@ def _validate_identity_type_or_raise(
             "`service_account` must not be specified when `identity_type` is "
             "`AGENT_IDENTITY`, because the Reasoning Engine runs under a "
             "resource-scoped workload identity instead of a service account."
+        )
+
+
+_IdentityType = Union[str, aip_types.ReasoningEngineSpec.IdentityType]
+
+
+def _is_agent_identity_type(
+    identity_type: Optional[_IdentityType],
+) -> bool:
+    """Returns True if identity_type represents AGENT_IDENTITY."""
+    agent_id = aip_types.ReasoningEngineSpec.IdentityType.AGENT_IDENTITY
+    if isinstance(identity_type, str):
+        return identity_type.upper() == "AGENT_IDENTITY"
+    return identity_type == agent_id
+
+
+def _warn_if_default_service_agent(
+    *,
+    service_account: Optional[str],
+    identity_type: Optional[_IdentityType],
+    mode: str = "create",
+) -> None:
+    """Logs a warning when the engine defaults to the shared service agent."""
+    has_custom_sa = False
+    if isinstance(service_account, str):
+        has_custom_sa = bool(service_account.strip())
+    is_agent_identity = _is_agent_identity_type(identity_type)
+    if has_custom_sa or is_agent_identity:
+        return
+    default_sa_guidance = (
+        "That default service agent is shared across all "
+        "default-configured engines in the project and inherits any "
+        "permissions or secrets granted to it. For least-privilege "
+        "isolation, specify a dedicated custom `service_account` or "
+        "`identity_type='AGENT_IDENTITY'`."
+    )
+    if mode == "update" and service_account is not None:
+        _LOGGER.warning(
+            "Clearing `service_account` without "
+            "`identity_type='AGENT_IDENTITY'` will run this Reasoning "
+            "Engine under the default Vertex AI Reasoning Engine Service "
+            "Agent (`service-{project_number}"
+            "@gcp-sa-aiplatform-re.iam.gserviceaccount.com`). %s",
+            default_sa_guidance,
+        )
+    elif mode == "update" and identity_type is not None:
+        _LOGGER.warning(
+            "Updating `identity_type` without a custom `service_account` "
+            "will run this Reasoning Engine under the default Vertex AI "
+            "Reasoning Engine Service Agent (`service-{project_number}"
+            "@gcp-sa-aiplatform-re.iam.gserviceaccount.com`). %s",
+            default_sa_guidance,
+        )
+    else:
+        _LOGGER.warning(
+            "No `service_account` or `identity_type='AGENT_IDENTITY'` "
+            "was specified. This Reasoning Engine will run under the "
+            "default Vertex AI Reasoning Engine Service Agent "
+            "(`service-{project_number}"
+            "@gcp-sa-aiplatform-re.iam.gserviceaccount.com`). %s",
+            default_sa_guidance,
         )
 
 
@@ -867,9 +964,11 @@ def _generate_update_request_or_raise(
         reasoning_engine_spec.class_methods.extend(class_methods_spec)
         update_masks.append("spec.class_methods")
     if service_account is not None:
+        _validate_service_account_or_raise(service_account)
         is_spec_update = True
         update_masks.append("spec.service_account")
-        reasoning_engine_spec.service_account = service_account
+        if service_account:
+            reasoning_engine_spec.service_account = service_account
     if identity_type is not None:
         is_spec_update = True
         update_masks.append("spec.identity_type")
