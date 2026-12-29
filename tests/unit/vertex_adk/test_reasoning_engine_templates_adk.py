@@ -1349,6 +1349,7 @@ class TestAdkApp:
         ]
 
     @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
     async def test_save_artifacts_sorts_dumped_versions_ascending(self):
         """Saves dumped artifact versions [1, 0] in ascending order."""
         # pylint: disable=protected-access
@@ -1394,6 +1395,1659 @@ class TestAdkApp:
         assert loaded_v0 == part_v0
         assert loaded_v1 == part_v1
         assert loaded_v2 is None
+
+    @mock.patch.dict(os.environ)
+    @pytest.mark.usefixtures("get_project_id_mock")
+    def test_streaming_agent_run_with_events_deduplicates_artifacts(self):
+        """Deduplicates cumulative session artifacts across turns."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+        app.set_up()
+        app.create_session(
+            user_id=_TEST_USER_ID,
+            session_id="test_session_id",
+        )
+
+        class _CountingArtifactService(InMemoryArtifactService):
+            save_calls: int = 0
+            load_calls: int = 0
+
+            async def save_artifact(self, **kwargs):
+                self.save_calls += 1
+                return await super().save_artifact(**kwargs)
+
+            async def load_artifact(self, **kwargs):
+                self.load_calls += 1
+                return await super().load_artifact(**kwargs)
+
+        artifact_service = _CountingArtifactService()
+        app._tmpl_attrs["artifact_service"] = artifact_service
+        app._tmpl_attrs["runner"] = _MockRunner()
+
+        img1 = {
+            "file_name": "image1.png",
+            "versions": [
+                {
+                    "version": 0,
+                    "data": {
+                        "inline_data": {
+                            "data": base64.b64encode(b"img-1").decode("ascii"),
+                            "mime_type": "image/png",
+                        }
+                    },
+                }
+            ],
+        }
+        img2 = {
+            "file_name": "image2.png",
+            "versions": [
+                {
+                    "version": 0,
+                    "data": {
+                        "inline_data": {
+                            "data": base64.b64encode(b"img-2").decode("ascii"),
+                            "mime_type": "image/png",
+                        }
+                    },
+                }
+            ],
+        }
+        for artifacts in ([img1], [img1, img2], [img1, img2]):
+            request_json = json.dumps(
+                {
+                    "artifacts": artifacts,
+                    "user_id": _TEST_USER_ID,
+                    "session_id": "test_session_id",
+                    "message": {
+                        "parts": [{"text": "Describe the uploaded images."}],
+                        "role": "user",
+                    },
+                }
+            )
+            list(app.streaming_agent_run_with_events(request_json=request_json))
+
+        assert artifact_service.save_calls == 2
+        assert artifact_service.load_calls == 0
+        assert asyncio.run(
+            artifact_service.list_versions(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="test_session_id",
+                filename="image1.png",
+            )
+        ) == [0]
+        assert asyncio.run(
+            artifact_service.list_versions(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="test_session_id",
+                filename="image2.png",
+            )
+        ) == [0]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_same_filename_reupload(self):
+        """Appends new same-filename upload without duplicating prior turns."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+        artifact_service = InMemoryArtifactService()
+        part_v1 = types.Part.from_bytes(data=b"bytes-1", mime_type="text/plain")
+        part_v2 = types.Part.from_bytes(data=b"bytes-2", mime_type="text/plain")
+        entry_v1 = {
+            "file_name": "doc.txt",
+            "versions": [{"version": 0, "data": part_v1}],
+        }
+        entry_v2 = {
+            "file_name": "doc.txt",
+            "versions": [{"version": 0, "data": part_v2}],
+        }
+
+        await app._save_artifacts(
+            "session-1",
+            artifact_service,
+            adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[entry_v1],
+            ),
+        )
+        await app._save_artifacts(
+            "session-1",
+            artifact_service,
+            adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[entry_v1, entry_v2],
+            ),
+        )
+        await app._save_artifacts(
+            "session-1",
+            artifact_service,
+            adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[entry_v1, entry_v2],
+            ),
+        )
+
+        versions = await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        )
+        assert versions == [0, 1]
+        loaded_v0 = await artifact_service.load_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+            version=0,
+        )
+        loaded_v1 = await artifact_service.load_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+            version=1,
+        )
+        assert loaded_v0 == part_v1
+        assert loaded_v1 == part_v2
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_manifest_update_and_revert(self):
+        """Records manifest updates and reverts while skipping repeats."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+        artifact_service = InMemoryArtifactService()
+        manifest_1 = types.Part(text='["a.png"]')
+        manifest_2 = types.Part(text='["a.png", "b.png"]')
+
+        for part in (manifest_1, manifest_2, manifest_1, manifest_1):
+            request = adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[
+                    {
+                        "file_name": "active_artifact_names",
+                        "versions": [{"version": 0, "data": part}],
+                    }
+                ],
+            )
+            await app._save_artifacts("session-1", artifact_service, request)
+
+        versions = await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="active_artifact_names",
+        )
+        assert versions == [0, 1, 2]
+        latest = await artifact_service.load_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="active_artifact_names",
+        )
+        assert latest == manifest_1
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_preserves_agent_authored_edits(self):
+        """Preserves untagged agent edits across cumulative request turns."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+        artifact_service = InMemoryArtifactService()
+        user_v1 = types.Part(text="user-draft-1")
+        agent_edit = types.Part(text="agent-refined")
+        user_v2 = types.Part(text="user-draft-2")
+
+        await app._save_artifacts(
+            "session-1",
+            artifact_service,
+            adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[
+                    {
+                        "file_name": "draft.txt",
+                        "versions": [{"version": 0, "data": user_v1}],
+                    }
+                ],
+            ),
+        )
+        await artifact_service.save_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="draft.txt",
+            artifact=agent_edit,
+        )
+        await app._save_artifacts(
+            "session-1",
+            artifact_service,
+            adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[
+                    {
+                        "file_name": "draft.txt",
+                        "versions": [{"version": 0, "data": user_v1}],
+                    }
+                ],
+            ),
+        )
+
+        versions = await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="draft.txt",
+        )
+        assert versions == [0, 1]
+        latest = await artifact_service.load_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="draft.txt",
+        )
+        assert latest == agent_edit
+
+        await app._save_artifacts(
+            "session-1",
+            artifact_service,
+            adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[
+                    {
+                        "file_name": "draft.txt",
+                        "versions": [{"version": 0, "data": user_v1}],
+                    },
+                    {
+                        "file_name": "draft.txt",
+                        "versions": [{"version": 0, "data": user_v2}],
+                    },
+                ],
+            ),
+        )
+        versions_after_upload = await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="draft.txt",
+        )
+        assert versions_after_upload == [0, 1, 2]
+        latest_after_upload = await artifact_service.load_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="draft.txt",
+        )
+        assert latest_after_upload == user_v2
+
+    def test_streaming_agent_run_restores_artifacts_after_restart(self):
+        """Re-populates empty InMemoryArtifactService on an existing session."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+        app.set_up()
+        app.create_session(
+            user_id=_TEST_USER_ID,
+            session_id="test_session_id",
+        )
+        restarted_store = InMemoryArtifactService()
+        app._tmpl_attrs["artifact_service"] = restarted_store
+        app._tmpl_attrs["runner"] = _MockRunner()
+
+        img1_b64 = base64.b64encode(b"img-1").decode("ascii")
+        request_json = json.dumps(
+            {
+                "artifacts": [
+                    {
+                        "file_name": "image1.png",
+                        "versions": [
+                            {
+                                "version": 0,
+                                "data": {
+                                    "inline_data": {
+                                        "data": img1_b64,
+                                        "mime_type": "image/png",
+                                    }
+                                },
+                            }
+                        ],
+                    }
+                ],
+                "user_id": _TEST_USER_ID,
+                "session_id": "test_session_id",
+                "message": {
+                    "parts": [{"text": "Continue analysis."}],
+                    "role": "user",
+                },
+            }
+        )
+        list(app.streaming_agent_run_with_events(request_json=request_json))
+        list(app.streaming_agent_run_with_events(request_json=request_json))
+
+        versions = asyncio.run(
+            restarted_store.list_versions(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="test_session_id",
+                filename="image1.png",
+            )
+        )
+        assert versions == [0]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_user_scoped_and_file_data_uploads(self):
+        """Deduplicates user:-scoped and staged gs:// file_data artifacts."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+        artifact_service = InMemoryArtifactService()
+        staged_v1 = types.Part(
+            file_data=types.FileData(
+                file_uri="gs://bucket/staged-v1.pdf",
+                mime_type="application/pdf",
+            )
+        )
+        staged_v2 = types.Part(
+            file_data=types.FileData(
+                file_uri="gs://bucket/staged-v2.pdf",
+                mime_type="application/pdf",
+            )
+        )
+        user_prefs = types.Part(text='{"theme": "dark"}')
+
+        request_1 = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "report.pdf",
+                    "versions": [{"version": 0, "data": staged_v1}],
+                },
+                {
+                    "file_name": "user:prefs.json",
+                    "versions": [{"version": 0, "data": user_prefs}],
+                },
+            ],
+        )
+        await app._save_artifacts("session-1", artifact_service, request_1)
+        await app._save_artifacts("session-1", artifact_service, request_1)
+
+        request_2 = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "user:prefs.json",
+                    "versions": [{"version": 0, "data": user_prefs}],
+                },
+            ],
+        )
+        await app._save_artifacts("session-2", artifact_service, request_2)
+
+        request_3 = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "report.pdf",
+                    "versions": [{"version": 0, "data": staged_v2}],
+                },
+            ],
+        )
+        await app._save_artifacts("session-1", artifact_service, request_3)
+        await app._save_artifacts("session-1", artifact_service, request_3)
+
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="report.pdf",
+        ) == [0, 1]
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-2",
+            filename="user:prefs.json",
+        ) == [0]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_metadata_only_skips_blob_downloads(self):
+        """Uses list_artifact_versions metadata without loading blobs."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+        custom_app = mock.Mock()
+        custom_app.name = "custom-preview-app"
+        app._tmpl_attrs["app"] = custom_app
+
+        class _NoLoadArtifactService(InMemoryArtifactService):
+            async def load_artifact(self, **kwargs):
+                del kwargs
+                raise AssertionError("Must not download blobs on tagged path")
+
+        artifact_service = _NoLoadArtifactService()
+        request = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "large.bin",
+                    "versions": [
+                        {
+                            "version": 0,
+                            "data": types.Part.from_bytes(
+                                data=b"payload",
+                                mime_type="application/octet-stream",
+                            ),
+                        }
+                    ],
+                }
+            ],
+        )
+        await app._save_artifacts("session-1", artifact_service, request)
+        await app._save_artifacts("session-1", artifact_service, request)
+
+        assert await artifact_service.list_versions(
+            app_name="custom-preview-app",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="large.bin",
+        ) == [0]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_legacy_service_and_preupgrade_fallback(self):
+        """Supports legacy services without custom_metadata and bounds reads."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+
+        class _LegacyArtifactService:
+            """Mimics older google-adk without list_artifact_versions."""
+
+            def __init__(self):
+                self.items = [
+                    types.Part(text="v0"),
+                    types.Part(text="v1"),
+                    types.Part(text="v2"),
+                    types.Part(text="v3"),
+                ]
+                self.loaded_versions = []
+
+            async def save_artifact(
+                self, *, app_name, user_id, session_id, filename, artifact
+            ):
+                del app_name, user_id, session_id, filename
+                self.items.append(artifact)
+                return len(self.items) - 1
+
+            async def list_versions(
+                self,
+                *,
+                app_name,
+                user_id,
+                session_id,
+                filename,
+            ):
+                del app_name, user_id, session_id, filename
+                return list(range(len(self.items)))
+
+            async def load_artifact(
+                self, *, app_name, user_id, session_id, filename, version=None
+            ):
+                del app_name, user_id, session_id, filename
+                self.loaded_versions.append(version)
+                return self.items[version]
+
+        legacy_service = _LegacyArtifactService()
+        await app._save_artifacts(
+            "session-1",
+            legacy_service,
+            adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[
+                    {
+                        "file_name": "note.txt",
+                        "versions": [
+                            {"version": 0, "data": types.Part(text="v2")},
+                            {"version": 1, "data": types.Part(text="v3")},
+                        ],
+                    }
+                ],
+            ),
+        )
+        assert legacy_service.loaded_versions == [2, 3]
+        assert len(legacy_service.items) == 4
+
+        await app._save_artifacts(
+            "session-1",
+            legacy_service,
+            adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[
+                    {
+                        "file_name": "note.txt",
+                        "versions": [
+                            {"version": 0, "data": types.Part(text="v2")},
+                            {"version": 1, "data": types.Part(text="v3")},
+                            {"version": 2, "data": types.Part(text="v4")},
+                        ],
+                    }
+                ],
+            ),
+        )
+        assert len(legacy_service.items) == 5
+        assert legacy_service.items[4] == types.Part(text="v4")
+
+        modern_service = InMemoryArtifactService()
+        await modern_service.save_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="preupgrade.txt",
+            artifact=types.Part(text="existing"),
+        )
+        await app._save_artifacts(
+            "session-1",
+            modern_service,
+            adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[
+                    {
+                        "file_name": "preupgrade.txt",
+                        "versions": [
+                            {"version": 0, "data": types.Part(text="existing")}
+                        ],
+                    }
+                ],
+            ),
+        )
+        assert await modern_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="preupgrade.txt",
+        ) == [0]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_custom_metadata_typeerror_fallback(self):
+        """Falls back when a **kwargs wrapper rejects custom_metadata."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+
+        class _StrictWrapperService:
+            """Mimics a **kwargs wrapper rejecting custom_metadata."""
+
+            def __init__(self):
+                self.items = []
+
+            async def list_artifact_versions(self, **kwargs):
+                del kwargs
+                raise NotImplementedError
+
+            async def list_versions(self, **kwargs):
+                del kwargs
+                return list(range(len(self.items)))
+
+            async def load_artifact(self, *, version=None, **kwargs):
+                del kwargs
+                return self.items[version]
+
+            async def save_artifact(self, **kwargs):
+                if "custom_metadata" in kwargs:
+                    raise TypeError(
+                        "save_artifact() got an unexpected keyword argument "
+                        "'custom_metadata'"
+                    )
+                self.items.append(kwargs["artifact"])
+                return len(self.items) - 1
+
+        service = _StrictWrapperService()
+        part = types.Part(text="hello")
+        request = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "wrapped.txt",
+                    "versions": [{"version": 0, "data": part}],
+                }
+            ],
+        )
+        await app._save_artifacts("session-1", service, request)
+        await app._save_artifacts("session-1", service, request)
+
+        assert service.items == [types.Part(text="hello")]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_mixed_preupgrade_prefix_and_tagged_versions(
+        self,
+    ):
+        """Deduplicates mixed untagged pre-upgrade prefix + tagged history."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+
+        loaded_versions = []
+
+        class _TrackingArtifactService(InMemoryArtifactService):
+            async def load_artifact(self, *, version=None, **kwargs):
+                loaded_versions.append(version)
+                return await super().load_artifact(version=version, **kwargs)
+
+        artifact_service = _TrackingArtifactService()
+        part_older = types.Part(text="older-untagged")
+        part_a = types.Part(text="upload-a")
+        part_b = types.Part(text="upload-b")
+        part_c = types.Part(text="upload-c")
+        agent_edit = types.Part(text="agent-edit")
+
+        await artifact_service.save_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+            artifact=part_older,
+        )
+        await artifact_service.save_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+            artifact=part_a,
+        )
+
+        req_ab = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_a}],
+                },
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_b}],
+                },
+            ],
+        )
+        await app._save_artifacts("session-1", artifact_service, req_ab)
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2]
+
+        loaded_versions.clear()
+        await app._save_artifacts("session-1", artifact_service, req_ab)
+        assert loaded_versions == [1]
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2]
+
+        await artifact_service.save_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+            artifact=agent_edit,
+        )
+        loaded_versions.clear()
+        await app._save_artifacts("session-1", artifact_service, req_ab)
+        assert loaded_versions == [1]
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2, 3]
+        assert (
+            await artifact_service.load_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename="doc.txt",
+            )
+            == agent_edit
+        )
+
+        req_abc = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_a}],
+                },
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_b}],
+                },
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_c}],
+                },
+            ],
+        )
+        await app._save_artifacts("session-1", artifact_service, req_abc)
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2, 3, 4]
+
+        loaded_versions.clear()
+        req_bc = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_b}],
+                },
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_c}],
+                },
+            ],
+        )
+        await app._save_artifacts("session-1", artifact_service, req_bc)
+        assert not loaded_versions
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2, 3, 4]
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_reuploads_after_rewind_tombstone(self):
+        """Re-saves artifacts cleared by untagged ADK rewind tombstones."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+
+        loaded_versions = []
+
+        class _TrackingArtifactService(InMemoryArtifactService):
+            async def load_artifact(self, *, version=None, **kwargs):
+                loaded_versions.append(version)
+                return await super().load_artifact(version=version, **kwargs)
+
+        artifact_service = _TrackingArtifactService()
+        part_a = types.Part(text="upload-a")
+        tombstone = types.Part(
+            inline_data=types.Blob(
+                mime_type="application/octet-stream",
+                data=b"",
+            )
+        )
+        req_a = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_a}],
+                }
+            ],
+        )
+
+        await app._save_artifacts("session-1", artifact_service, req_a)
+        await artifact_service.save_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+            artifact=tombstone,
+        )
+        assert (
+            await artifact_service.load_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename="doc.txt",
+            )
+            is None
+        )
+
+        loaded_versions.clear()
+        await app._save_artifacts("session-1", artifact_service, req_a)
+        assert loaded_versions == [1]
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2]
+        assert (
+            await artifact_service.load_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename="doc.txt",
+            )
+            == part_a
+        )
+
+        loaded_versions.clear()
+        await app._save_artifacts("session-1", artifact_service, req_a)
+        assert not loaded_versions
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2]
+
+        agent_binary = types.Part.from_bytes(
+            data=b"\x01\x02",
+            mime_type="application/octet-stream",
+        )
+        await artifact_service.save_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+            artifact=agent_binary,
+        )
+        loaded_versions.clear()
+        await app._save_artifacts("session-1", artifact_service, req_a)
+        assert loaded_versions == [3]
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2, 3]
+        assert (
+            await artifact_service.load_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename="doc.txt",
+            )
+            == agent_binary
+        )
+
+        class _NoneMimeTombstoneService(InMemoryArtifactService):
+            async def list_artifact_versions(self, **kwargs):
+                versions = await super().list_artifact_versions(**kwargs)
+                result = []
+                for item in versions:
+                    if not item.custom_metadata:
+                        updated = item.model_copy(update={"mime_type": None})
+                        result.append(updated)
+                    else:
+                        result.append(item)
+                return result
+
+        none_mime_service = _NoneMimeTombstoneService()
+        await app._save_artifacts("session-1", none_mime_service, req_a)
+        await none_mime_service.save_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+            artifact=tombstone,
+        )
+        await app._save_artifacts("session-1", none_mime_service, req_a)
+        assert await none_mime_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2]
+        assert (
+            await none_mime_service.load_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename="doc.txt",
+            )
+            == part_a
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_hashes_sibling_part_metadata_fields(self):
+        """Includes sibling Part metadata fields in content digests."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+        )
+        artifact_service = InMemoryArtifactService()
+
+        video_v1 = types.Part(
+            inline_data=types.Blob(data=b"video-bytes", mime_type="video/mp4"),
+            video_metadata=types.VideoMetadata(fps=2.0),
+        )
+        video_v2 = types.Part(
+            inline_data=types.Blob(data=b"video-bytes", mime_type="video/mp4"),
+            video_metadata=types.VideoMetadata(fps=5.0),
+        )
+        staged_v1 = types.Part(
+            file_data=types.FileData(
+                file_uri="gs://bucket/clip.mp4",
+                mime_type="video/mp4",
+            ),
+            video_metadata=types.VideoMetadata(fps=2.0),
+        )
+        staged_v2 = types.Part(
+            file_data=types.FileData(
+                file_uri="gs://bucket/clip.mp4",
+                mime_type="video/mp4",
+            ),
+            video_metadata=types.VideoMetadata(fps=5.0),
+        )
+        text_v1 = types.Part(text="same-text")
+        text_v2 = types.Part(text="same-text", thought=True)
+
+        for video_part, staged_part, text_part in (
+            (video_v1, staged_v1, text_v1),
+            (video_v1, staged_v1, text_v1),
+            (video_v2, staged_v2, text_v2),
+            (video_v2, staged_v2, text_v2),
+        ):
+            request = adk_template._StreamRunRequest(
+                user_id=_TEST_USER_ID,
+                artifacts=[
+                    {
+                        "file_name": "inline.mp4",
+                        "versions": [{"version": 0, "data": video_part}],
+                    },
+                    {
+                        "file_name": "staged.mp4",
+                        "versions": [{"version": 0, "data": staged_part}],
+                    },
+                    {
+                        "file_name": "note.txt",
+                        "versions": [{"version": 0, "data": text_part}],
+                    },
+                ],
+            )
+            await app._save_artifacts("session-1", artifact_service, request)
+
+        for filename in ("inline.mp4", "staged.mp4", "note.txt"):
+            assert await artifact_service.list_versions(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename=filename,
+            ) == [0, 1]
+
+        plain_part = types.Part.from_bytes(data=b"abc", mime_type="image/png")
+        plain_obj = mock.Mock(
+            spec=["inline_data"],
+            inline_data=mock.Mock(
+                spec=["mime_type", "display_name", "data"],
+                mime_type="image/png",
+                display_name=None,
+                data=b"abc",
+            ),
+        )
+        assert adk_template._compute_artifact_digest(
+            plain_part
+        ) == adk_template._compute_artifact_digest(plain_obj)
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_sorts_string_encoded_versions_numerically(
+        self,
+    ):
+        """Sorts decimal-string int64 versions numerically (e.g. '2' < '10')."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL)
+        )
+        artifact_service = InMemoryArtifactService()
+        order = (10, 2, 0, 11, 1, 9, 3, 8, 4, 7, 5, 6)
+        raw_versions = []
+        for idx in order:
+            entry = {"version": str(idx), "data": types.Part(text=f"v-{idx}")}
+            raw_versions.append(entry)
+        request = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[{"file_name": "doc.txt", "versions": raw_versions}],
+        )
+
+        await app._save_artifacts("session-1", artifact_service, request)
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == list(range(12))
+        for idx in range(12):
+            loaded = await artifact_service.load_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename="doc.txt",
+                version=idx,
+            )
+            assert loaded == types.Part(text=f"v-{idx}")
+
+        await app._save_artifacts("session-1", artifact_service, request)
+        assert await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == list(range(12))
+
+        items = [mock.Mock(version=v) for v in ("10", "2", "0", "1")]
+        sorted_stored = adk_template._sort_stored_artifact_versions(items)
+        assert [item.version for item in sorted_stored] == [
+            "0",
+            "1",
+            "2",
+            "10",
+        ]
+
+        mixed = [
+            {"version": None, "data": types.Part(text="none")},
+            {"version": "v1", "data": types.Part(text="tag")},
+            {"version": "10", "data": types.Part(text="ten")},
+            {"version": 2, "data": types.Part(text="two")},
+            {"version": "1", "data": types.Part(text="one")},
+        ]
+        sorted_mixed = adk_template._sort_artifact_versions(mixed)
+        assert [item.version for item in sorted_mixed] == [
+            "1",
+            2,
+            "10",
+            "v1",
+            None,
+        ]
+
+        oversized_digits = "9" * 5000
+        oversized = [
+            {"version": oversized_digits, "data": types.Part(text="huge")},
+            {"version": "2", "data": types.Part(text="two")},
+            {"version": "10", "data": types.Part(text="ten")},
+        ]
+        sorted_oversized = adk_template._sort_artifact_versions(oversized)
+        assert [item.version for item in sorted_oversized] == [
+            "2",
+            "10",
+            oversized_digits,
+        ]
+
+    def test_find_digest_overlap_kmp_and_repeated_prefixes(self):
+        """Computes exact suffix-to-prefix overlap in linear KMP time."""
+        # pylint: disable=protected-access
+        overlap = adk_template._find_digest_overlap
+        assert overlap([], ["a"]) == 0
+        assert overlap(["a"], []) == 0
+        assert overlap(["a", "b", "a", "b"], ["a", "b", "a", "b"]) == 4
+        stored_ab = ["a", "b", "a", "c", "a", "b"]
+        assert overlap(stored_ab, ["a", "b", "a", "b"]) == 2
+        assert overlap(["a", "a", "a"], ["a", "a", "b"]) == 2
+        assert overlap(["a", None, "a"], ["a", "a"]) == 1
+
+        large_stored = ["a"] * 5000
+        large_incoming = ["a"] * 4999 + ["b"]
+        assert overlap(large_stored, large_incoming) == 4999
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_skips_none_mime_edits_and_caps_loads(self):
+        """Avoids reloading older mime_type=None edits and caps untagged RPC."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL)
+        )
+        cap = adk_template._MAX_UNTAGGED_ARTIFACT_LOADS
+        loaded_versions = []
+
+        class _NoneMimeTrackingService(InMemoryArtifactService):
+            """Tracks load_artifact calls and clears untagged mime_type."""
+
+            async def list_artifact_versions(self, **kwargs):
+                versions = await super().list_artifact_versions(**kwargs)
+                result = []
+                for item in versions:
+                    if not item.custom_metadata:
+                        updated = item.model_copy(update={"mime_type": None})
+                        result.append(updated)
+                    else:
+                        result.append(item)
+                return result
+
+            async def load_artifact(self, *, version=None, **kwargs):
+                loaded_versions.append(version)
+                return await super().load_artifact(version=version, **kwargs)
+
+        service = _NoneMimeTrackingService()
+        part_a = types.Part(text="upload-a")
+        part_b = types.Part(text="upload-b")
+        part_c = types.Part(text="upload-c")
+        req_a = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_a}],
+                }
+            ],
+        )
+        req_b = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_b}],
+                }
+            ],
+        )
+        req_c = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_c}],
+                }
+            ],
+        )
+        req_bc = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_b}],
+                },
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_c}],
+                },
+            ],
+        )
+
+        await app._save_artifacts("session-1", service, req_a)
+        for idx in range(2):
+            await service.save_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename="doc.txt",
+                artifact=types.Part(text=f"agent-edit-{idx}"),
+            )
+        await app._save_artifacts("session-1", service, req_b)
+
+        loaded_versions.clear()
+        await app._save_artifacts("session-1", service, req_b)
+        assert not loaded_versions
+        assert await service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1, 2, 3]
+
+        for idx in range(cap + 5):
+            await service.save_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename="doc.txt",
+                artifact=types.Part(text=f"agent-bulk-{idx}"),
+            )
+        await app._save_artifacts("session-1", service, req_c)
+
+        loaded_versions.clear()
+        await app._save_artifacts("session-1", service, req_bc)
+        assert len(loaded_versions) == cap
+        assert await service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == list(range(cap + 10))
+
+        prefix_parts = [types.Part(text=f"pre-{idx}") for idx in range(cap + 5)]
+        for part in prefix_parts:
+            await service.save_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-prefix",
+                filename="doc.txt",
+                artifact=part,
+            )
+        await app._save_artifacts("session-prefix", service, req_a)
+        loaded_versions.clear()
+        req_prefix = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [
+                        {"version": idx, "data": part}
+                        for idx, part in enumerate(prefix_parts + [part_a])
+                    ],
+                }
+            ],
+        )
+        await app._save_artifacts("session-prefix", service, req_prefix)
+        assert len(loaded_versions) == cap
+
+        legacy_loads = []
+
+        class _LegacyListVersionsOnlyService:
+            """Legacy service exposing only list_versions and load_artifact."""
+
+            def __init__(self, items):
+                self.items = list(items)
+
+            async def list_versions(self, **_kwargs):
+                return list(range(len(self.items)))
+
+            async def load_artifact(self, *, version=None, **_kwargs):
+                legacy_loads.append(version)
+                return self.items[version]
+
+            async def save_artifact(self, *, artifact, **_kwargs):
+                self.items.append(artifact)
+                return len(self.items) - 1
+
+        legacy_service = _LegacyListVersionsOnlyService(prefix_parts)
+        req_legacy = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [
+                        {"version": idx, "data": part}
+                        for idx, part in enumerate(prefix_parts)
+                    ],
+                }
+            ],
+        )
+        await app._save_artifacts("session-legacy", legacy_service, req_legacy)
+        assert len(legacy_loads) == cap
+
+        tagged_parts = [types.Part(text=f"tag-{idx}") for idx in range(cap + 5)]
+        req_tagged = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [
+                        {"version": idx, "data": part}
+                        for idx, part in enumerate(tagged_parts)
+                    ],
+                }
+            ],
+        )
+        await app._save_artifacts("session-tagged", service, req_tagged)
+        loaded_versions.clear()
+        await app._save_artifacts("session-tagged", service, req_tagged)
+        assert not loaded_versions
+        assert await service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-tagged",
+            filename="doc.txt",
+        ) == list(range(cap + 5))
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_reads_s3_hyphenated_metadata_key(self):
+        """Reads hyphenated S3 metadata keys without falling back to loads."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL)
+        )
+        written_keys = []
+        loaded_versions = []
+
+        class _S3HyphenatedMetadataService(InMemoryArtifactService):
+            """Simulates S3 metadata key hyphenation on write."""
+
+            async def save_artifact(self, *, custom_metadata=None, **kwargs):
+                if custom_metadata:
+                    written_keys.append(list(custom_metadata.keys()))
+                    custom_metadata = {
+                        k.lower().replace("_", "-"): v
+                        for k, v in custom_metadata.items()
+                    }
+                return await super().save_artifact(
+                    custom_metadata=custom_metadata, **kwargs
+                )
+
+            async def load_artifact(self, *, version=None, **kwargs):
+                loaded_versions.append(version)
+                return await super().load_artifact(version=version, **kwargs)
+
+        service = _S3HyphenatedMetadataService()
+        part_a = types.Part(text="upload-a")
+        agent_edit = types.Part(text="agent-edit")
+        req_a = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [{"version": 0, "data": part_a}],
+                }
+            ],
+        )
+
+        await app._save_artifacts("session-1", service, req_a)
+        assert written_keys == [["adk_app_content_sha256"]]
+
+        loaded_versions.clear()
+        await app._save_artifacts("session-1", service, req_a)
+        assert not loaded_versions
+        assert await service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0]
+
+        await service.save_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+            artifact=agent_edit,
+        )
+        loaded_versions.clear()
+        await app._save_artifacts("session-1", service, req_a)
+        assert not loaded_versions
+        assert await service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="doc.txt",
+        ) == [0, 1]
+        assert (
+            await service.load_artifact(
+                app_name="default-app-name",
+                user_id=_TEST_USER_ID,
+                session_id="session-1",
+                filename="doc.txt",
+            )
+            == agent_edit
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_custom_metadata_valueerror_fallback(self):
+        """Falls back on ValueError rejecting custom_metadata, else raises."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL)
+        )
+        seen_metadata = []
+
+        class _InputValidationError(ValueError):
+            """Mimics google.adk.errors.input_validation_error."""
+
+        class _NoMetadataFsspecService:
+            """Mimics FsspecArtifactService on file:// / memory:// backends."""
+
+            def __init__(self):
+                self.items = []
+
+            async def list_versions(self, **_kwargs):
+                return list(range(len(self.items)))
+
+            async def load_artifact(self, *, version=None, **_kwargs):
+                return self.items[version]
+
+            async def save_artifact(
+                self,
+                *,
+                artifact,
+                custom_metadata=None,
+                **unused_kwargs,
+            ):
+                """Rejects non-empty custom_metadata with ValueError."""
+                del unused_kwargs
+                seen_metadata.append(custom_metadata)
+                if custom_metadata:
+                    raise _InputValidationError(
+                        "Saving custom_metadata requires a backend that"
+                        " persists custom object metadata."
+                    )
+                self.items.append(artifact)
+                return len(self.items) - 1
+
+        service = _NoMetadataFsspecService()
+        part_a = types.Part.from_bytes(data=b"a", mime_type="text/plain")
+        part_b = types.Part.from_bytes(data=b"b", mime_type="text/plain")
+        request = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [
+                        {"version": 0, "data": part_a},
+                        {"version": 1, "data": part_b},
+                    ],
+                }
+            ],
+        )
+        await app._save_artifacts("session-1", service, request)
+        assert len(seen_metadata) == 3
+        assert seen_metadata[0] is not None
+        assert seen_metadata[1] is None
+        assert seen_metadata[2] is None
+        assert service.items == [part_a, part_b]
+
+        class _UnrelatedValueErrorService:
+            """Raises an unrelated ValueError that must propagate."""
+
+            def __init__(self):
+                self.calls = 0
+
+            async def save_artifact(self, *, custom_metadata=None, **_kwargs):
+                del custom_metadata
+                self.calls += 1
+                msg = "Artifact inline_data must contain data."
+                raise _InputValidationError(msg)
+
+        unrelated = _UnrelatedValueErrorService()
+        with pytest.raises(ValueError, match="inline_data"):
+            await app._save_artifacts("session-2", unrelated, request)
+        assert unrelated.calls == 1
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_custom_metadata_not_impl_fallback(self):
+        """Falls back on NotImplementedError rejecting custom_metadata."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL)
+        )
+
+        class _NoMetadataNotImplService:
+            """Mimics services raising NotImplementedError on metadata."""
+
+            def __init__(self, error_message):
+                self.items = []
+                self.seen_metadata = []
+                self._error_message = error_message
+
+            async def list_versions(self, **_kwargs):
+                return list(range(len(self.items)))
+
+            async def load_artifact(self, *, version=None, **_kwargs):
+                return self.items[version]
+
+            async def save_artifact(
+                self,
+                *,
+                artifact,
+                custom_metadata=None,
+                **unused_kwargs,
+            ):
+                """Rejects non-empty custom_metadata."""
+                del unused_kwargs
+                self.seen_metadata.append(custom_metadata)
+                if custom_metadata:
+                    raise NotImplementedError(self._error_message)
+                self.items.append(artifact)
+                return len(self.items) - 1
+
+        part_a = types.Part.from_bytes(data=b"a", mime_type="text/plain")
+        part_b = types.Part.from_bytes(data=b"b", mime_type="text/plain")
+        request = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "doc.txt",
+                    "versions": [
+                        {"version": 0, "data": part_a},
+                        {"version": 1, "data": part_b},
+                    ],
+                }
+            ],
+        )
+        for error_message in (
+            "custom_metadata is not supported yet.",
+            "Custom metadata is not supported.",
+        ):
+            service = _NoMetadataNotImplService(error_message)
+            await app._save_artifacts("session-1", service, request)
+            await app._save_artifacts("session-1", service, request)
+            assert len(service.seen_metadata) == 3
+            assert service.seen_metadata[0] is not None
+            assert service.seen_metadata[1] is None
+            assert service.seen_metadata[2] is None
+            assert service.items == [part_a, part_b]
+
+        class _UnrelatedNotImplService:
+            """Raises an unrelated NotImplementedError that must propagate."""
+
+            def __init__(self):
+                self.calls = 0
+
+            async def save_artifact(self, *, custom_metadata=None, **_kwargs):
+                del custom_metadata
+                self.calls += 1
+                raise NotImplementedError("save_artifact is not implemented.")
+
+        unrelated = _UnrelatedNotImplService()
+        with pytest.raises(NotImplementedError, match="save_artifact"):
+            await app._save_artifacts("session-2", unrelated, request)
+        assert unrelated.calls == 1
+
+    def test_update_digest_field_uses_memoryview_nbytes(self):
+        """Uses byte length rather than element count for memoryviews."""
+        # pylint: disable=protected-access
+        raw = b"12345678"
+        multi_byte_view = memoryview(raw).cast("I")
+        assert len(multi_byte_view) == 2
+        assert multi_byte_view.nbytes == 8
+
+        class _ChunkRecorder:
+            """Records byte chunks passed to update()."""
+
+            def __init__(self):
+                self.chunks = []
+
+            def update(self, data):
+                self.chunks.append(bytes(data))
+
+        bytes_recorder = _ChunkRecorder()
+        view_recorder = _ChunkRecorder()
+        adk_template._update_digest_field(bytes_recorder, raw)
+        adk_template._update_digest_field(view_recorder, multi_byte_view)
+        expected_chunks = [b"\x01", (8).to_bytes(8, "big"), raw]
+        assert bytes_recorder.chunks == expected_chunks
+        assert view_recorder.chunks == expected_chunks
+
+    @pytest.mark.asyncio
+    @pytest.mark.usefixtures("get_project_id_mock")
+    async def test_save_artifacts_inline_data_display_name_and_digest(self):
+        """Pins SHA-256 digest and differentiates inline_data display_name."""
+        # pylint: disable=protected-access
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL)
+        )
+        artifact_service = InMemoryArtifactService()
+        part_a = types.Part(
+            inline_data=types.Blob(
+                data=b"abc",
+                mime_type="image/png",
+                display_name="img.png",
+            )
+        )
+        part_b = types.Part(
+            inline_data=types.Blob(
+                data=b"abc",
+                mime_type="image/png",
+                display_name="other.png",
+            )
+        )
+        expected_digest = (
+            "bb842938d21b46faf5fd6bd28ac1d428553250546bb22c845a9659502e101cd1"
+        )
+        assert adk_template._compute_artifact_digest(part_a) == expected_digest
+        assert adk_template._compute_artifact_digest(part_b) != expected_digest
+
+        req_turn_1 = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "image.png",
+                    "versions": [{"version": 0, "data": part_a}],
+                }
+            ],
+        )
+        await app._save_artifacts("session-1", artifact_service, req_turn_1)
+        await app._save_artifacts("session-1", artifact_service, req_turn_1)
+
+        req_turn_3 = adk_template._StreamRunRequest(
+            user_id=_TEST_USER_ID,
+            artifacts=[
+                {
+                    "file_name": "image.png",
+                    "versions": [{"version": 0, "data": part_a}],
+                },
+                {
+                    "file_name": "image.png",
+                    "versions": [{"version": 0, "data": part_b}],
+                },
+            ],
+        )
+        await app._save_artifacts("session-1", artifact_service, req_turn_3)
+
+        versions = await artifact_service.list_versions(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="image.png",
+        )
+        assert versions == [0, 1]
+        loaded_v1 = await artifact_service.load_artifact(
+            app_name="default-app-name",
+            user_id=_TEST_USER_ID,
+            session_id="session-1",
+            filename="image.png",
+            version=1,
+        )
+        assert loaded_v1 == part_b
 
     @pytest.mark.asyncio
     @mock.patch.dict(

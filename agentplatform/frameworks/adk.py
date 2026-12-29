@@ -16,8 +16,11 @@
 import asyncio
 from collections.abc import Awaitable, Mapping, Sequence
 import enum
+import hashlib
+import inspect
 import logging
 import os
+import re
 import threading
 import time
 from typing import (
@@ -27,6 +30,7 @@ from typing import (
     Dict,
     List,
     Optional,
+    Tuple,
     TYPE_CHECKING,
     Union,
 )
@@ -117,6 +121,10 @@ if TYPE_CHECKING:
 _DEFAULT_APP_NAME = "default_app_name"
 _DEFAULT_USER_ID = "default-user-id"
 _UPSTREAM_SESSION_ID_KEY = "agent_engine:upstream_session_id"
+_ARTIFACT_CONTENT_SHA256_METADATA_KEY = "adk_app_content_sha256"
+_CUSTOM_METADATA_ERROR_RE = re.compile(r"custom[_\s]+metadata", re.IGNORECASE)
+_MAX_UNTAGGED_ARTIFACT_LOADS = 16
+_REWIND_TOMBSTONE_MIME_TYPES = (None, "", "application/octet-stream")
 _TELEMETRY_API_DISABLED_WARNING = """\
 Tracing integration for Agent Engine has migrated to a new API.
 The 'telemetry.googleapis.com' has not been enabled in project %s.
@@ -224,6 +232,486 @@ class _Artifact:
         if self.versions:
             result["versions"] = [version.dump() for version in self.versions]
         return result
+
+
+def _update_digest_field(hasher: Any, value: Any) -> None:
+    """Updates `hasher` with a length-prefixed field value."""
+    if value is None:
+        hasher.update(b"\x00")
+        return
+    if isinstance(value, str):
+        encoded: Any = value.encode("utf-8")
+    elif isinstance(value, (bytes, bytearray, memoryview)):
+        encoded = value
+    else:
+        encoded = str(value).encode("utf-8")
+    if isinstance(encoded, memoryview):
+        byte_len = encoded.nbytes
+    else:
+        byte_len = len(encoded)
+    hasher.update(b"\x01")
+    hasher.update(byte_len.to_bytes(8, "big"))
+    hasher.update(encoded)
+
+
+def _serialize_canonical_json(payload: Any) -> str:
+    """Serializes `payload` into deterministic canonical JSON text."""
+    import json  # pylint: disable=g-import-not-at-top
+
+    try:
+        return json.dumps(
+            payload,
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        )
+    except (OverflowError, TypeError, ValueError):
+        return repr(payload)
+
+
+def _update_sibling_part_fields(
+    hasher: Any,
+    part: Any,
+    primary_field: str,
+) -> None:
+    """Hashes non-None sibling fields on `part` beyond `primary_field`."""
+    model_dump = getattr(part, "model_dump", None)
+    if not callable(model_dump):
+        return
+    try:
+        extra_fields = model_dump(
+            mode="json",
+            exclude={primary_field},
+            exclude_none=True,
+        )
+    except (AttributeError, TypeError, ValueError):
+        return
+    if not isinstance(extra_fields, Mapping) or not extra_fields:
+        return
+    hasher.update(b"extra\x00")
+    _update_digest_field(hasher, _serialize_canonical_json(extra_fields))
+
+
+def _compute_artifact_digest(part: Any) -> str:
+    """Computes a stable SHA-256 hex digest for an artifact `types.Part`."""
+    if isinstance(part, Mapping):
+        try:
+            # pylint: disable-next=g-import-not-at-top
+            from google.genai import types
+
+            part = types.Part.model_validate(part)
+        except (ImportError, TypeError, ValueError):
+            pass
+
+    hasher = hashlib.sha256()
+    if part is None:
+        hasher.update(b"none\x00")
+        return hasher.hexdigest()
+
+    inline_data = getattr(part, "inline_data", None)
+    if inline_data is not None:
+        hasher.update(b"inline_data\x00")
+        mime_type = getattr(inline_data, "mime_type", None) or ""
+        display_name = getattr(inline_data, "display_name", None) or ""
+        _update_digest_field(hasher, mime_type)
+        _update_digest_field(hasher, display_name)
+        _update_digest_field(hasher, getattr(inline_data, "data", None))
+        _update_sibling_part_fields(hasher, part, "inline_data")
+        return hasher.hexdigest()
+
+    text = getattr(part, "text", None)
+    if text is not None:
+        hasher.update(b"text\x00")
+        _update_digest_field(hasher, text)
+        _update_sibling_part_fields(hasher, part, "text")
+        return hasher.hexdigest()
+
+    file_data = getattr(part, "file_data", None)
+    if file_data is not None:
+        hasher.update(b"file_data\x00")
+        file_uri = getattr(file_data, "file_uri", None) or ""
+        mime_type = getattr(file_data, "mime_type", None) or ""
+        display_name = getattr(file_data, "display_name", None) or ""
+        _update_digest_field(hasher, file_uri)
+        _update_digest_field(hasher, mime_type)
+        _update_digest_field(hasher, display_name)
+        _update_sibling_part_fields(hasher, part, "file_data")
+        return hasher.hexdigest()
+
+    hasher.update(b"other\x00")
+    payload: Any = part
+    model_dump = getattr(part, "model_dump", None)
+    if callable(model_dump):
+        try:
+            payload = model_dump(mode="json", exclude_none=True)
+        except (AttributeError, TypeError, ValueError):
+            payload = part
+    _update_digest_field(hasher, _serialize_canonical_json(payload))
+    return hasher.hexdigest()
+
+
+def _is_version_int(value: Any) -> bool:
+    """Returns whether `value` is an integer version number (excluding bool)."""
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _parse_version_int(value: Any) -> Optional[int]:
+    """Parses an int (excluding bool) or ASCII decimal-integer string."""
+    if _is_version_int(value):
+        return value
+    if isinstance(value, str):
+        stripped = value.strip()
+        digits = stripped[1:] if stripped.startswith(("+", "-")) else stripped
+        if digits and digits.isascii() and digits.isdigit():
+            try:
+                return int(stripped)
+            except ValueError:
+                return None
+    return None
+
+
+def _artifact_version_sort_key(value: Any) -> Tuple[int, int, str]:
+    """Returns a total-order sort key placing integer versions numerically."""
+    parsed_int = _parse_version_int(value)
+    if parsed_int is not None:
+        return (0, parsed_int, "")
+    if value is not None:
+        return (1, 0, str(value))
+    return (2, 0, "")
+
+
+def _sort_artifact_versions(
+    versions: Sequence[Any],
+) -> List[_ArtifactVersion]:
+    """Parses and sorts incoming artifact versions in ascending order."""
+    parsed = [
+        item if isinstance(item, _ArtifactVersion) else _ArtifactVersion(**item)
+        for item in versions
+    ]
+    if len(parsed) <= 1:
+        return parsed
+    return sorted(parsed, key=lambda v: _artifact_version_sort_key(v.version))
+
+
+def _sort_stored_artifact_versions(
+    artifact_versions: Sequence[Any],
+) -> List[Any]:
+    """Sorts stored `ArtifactVersion` entries ascending by version number."""
+    if len(artifact_versions) <= 1:
+        return list(artifact_versions)
+
+    def _item_key(item: Any) -> Tuple[int, int, str]:
+        return _artifact_version_sort_key(getattr(item, "version", None))
+
+    return sorted(artifact_versions, key=_item_key)
+
+
+def _find_digest_overlap(
+    stored_digests: Sequence[Optional[str]],
+    incoming_digests: Sequence[str],
+) -> int:
+    """Returns the largest `k` such that `stored[-k:] == incoming[:k]`."""
+    n = len(incoming_digests)
+    if not stored_digests or n == 0:
+        return 0
+
+    lps = [0] * n
+    prefix_len = 0
+    for idx in range(1, n):
+        cur = incoming_digests[idx]
+        while prefix_len > 0 and cur != incoming_digests[prefix_len]:
+            prefix_len = lps[prefix_len - 1]
+        if cur == incoming_digests[prefix_len]:
+            prefix_len += 1
+            lps[idx] = prefix_len
+
+    matched = 0
+    start = max(0, len(stored_digests) - n)
+    for idx in range(start, len(stored_digests)):
+        stored_digest = stored_digests[idx]
+        if stored_digest is None:
+            matched = 0
+            continue
+        while matched > 0 and stored_digest != incoming_digests[matched]:
+            matched = lps[matched - 1]
+        if stored_digest == incoming_digests[matched]:
+            matched += 1
+    return matched
+
+
+def _supports_custom_metadata(save_artifact_fn: Any) -> bool:
+    """Returns whether `save_artifact` accepts a `custom_metadata` kwarg."""
+    try:
+        signature = inspect.signature(save_artifact_fn)
+    except (TypeError, ValueError):
+        return False
+    for param in signature.parameters.values():
+        if param.kind == inspect.Parameter.VAR_KEYWORD:
+            return True
+        if param.name == "custom_metadata" and param.kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ):
+            return True
+    return False
+
+
+async def _call_artifact_service_method(
+    artifact_service: Any,
+    method_name: str,
+    **kwargs: Any,
+) -> Tuple[bool, Any]:
+    """Safely invokes an optional async method on `artifact_service`."""
+    method = getattr(artifact_service, method_name, None)
+    if not callable(method):
+        return False, None
+    try:
+        result = method(**kwargs)
+        if not inspect.isawaitable(result):
+            return False, None
+        return True, await result
+    except NotImplementedError:
+        return False, None
+
+
+async def _load_version_digests(
+    artifact_service: "BaseArtifactService",
+    *,
+    app_name: Optional[str],
+    user_id: Optional[str],
+    session_id: str,
+    filename: Optional[str],
+    version_ids: Sequence[int],
+) -> Optional[List[Optional[str]]]:
+    """Loads and hashes artifact versions, returning `None` if unavailable."""
+    digests: List[Optional[str]] = []
+    for version_num in version_ids:
+        ok, loaded_part = await _call_artifact_service_method(
+            artifact_service,
+            "load_artifact",
+            app_name=app_name,
+            user_id=user_id,
+            session_id=session_id,
+            filename=filename,
+            version=version_num,
+        )
+        if not ok:
+            return None
+        if loaded_part is None:
+            digests.append(None)
+        else:
+            digests.append(_compute_artifact_digest(loaded_part))
+    return digests
+
+
+async def _load_stored_artifact_digests(
+    artifact_service: "BaseArtifactService",
+    *,
+    app_name: Optional[str],
+    user_id: Optional[str],
+    session_id: str,
+    filename: Optional[str],
+    max_digests: int,
+    max_untagged_loads: int = _MAX_UNTAGGED_ARTIFACT_LOADS,
+) -> List[Optional[str]]:
+    """Returns stored content digests for `filename` in ascending order.
+
+    Prefers request-tagged `custom_metadata` from `list_artifact_versions()`
+    to avoid downloading artifact payloads. When tagged entries exist, scans
+    backward from the newest version (stopping once `max_digests` digests are
+    collected or on a `None` rewind tombstone), keeping untagged agent-authored
+    edits ignored while bounding all untagged `load_artifact` calls (tombstone
+    probes, pre-upgrade prefix, and legacy fallback) by `max_untagged_loads`.
+    Rewind-tombstone detection is best-effort within the `max_untagged_loads`
+    window; once exhausted, older tagged entries are still collected without
+    further `load_artifact` calls. Metadata-less backends with more than
+    `_MAX_UNTAGGED_ARTIFACT_LOADS` (16) cumulative versions or lossy reloads
+    (such as dropping `display_name` in `FsspecArtifactService` `file://` or
+    custom backends) will not deduplicate cleanly.
+
+    Args:
+        artifact_service: The ADK artifact service to query.
+        app_name: The application name scoping stored artifacts.
+        user_id: The user ID scoping stored artifacts.
+        session_id: The session ID scoping stored artifacts.
+        filename: The artifact filename to inspect.
+        max_digests: Maximum trailing stored digests needed for overlap.
+        max_untagged_loads: Maximum untagged `load_artifact` calls allowed.
+
+    Returns:
+        A list of stored SHA-256 hex digests (or `None` for tombstones/missing).
+    """
+    if max_digests <= 0:
+        return []
+
+    capped_loads = min(max_untagged_loads, _MAX_UNTAGGED_ARTIFACT_LOADS)
+    remaining_loads = max(0, capped_loads)
+    untagged_version_ids: Optional[List[int]] = None
+
+    ok, raw_artifact_versions = await _call_artifact_service_method(
+        artifact_service,
+        "list_artifact_versions",
+        app_name=app_name,
+        user_id=user_id,
+        session_id=session_id,
+        filename=filename,
+    )
+    if ok and isinstance(raw_artifact_versions, (list, tuple)):
+        if not raw_artifact_versions:
+            return []
+        sorted_versions = _sort_stored_artifact_versions(raw_artifact_versions)
+        digest_key = _ARTIFACT_CONTENT_SHA256_METADATA_KEY
+        digest_key_hyphen = digest_key.replace("_", "-")
+        version_ids: List[int] = []
+        item_digests: List[Optional[str]] = []
+        first_tagged_idx: Optional[int] = None
+        for idx, item in enumerate(sorted_versions):
+            version_num = _parse_version_int(getattr(item, "version", None))
+            if version_num is not None:
+                version_ids.append(version_num)
+            digest: Optional[str] = None
+            custom_metadata = getattr(item, "custom_metadata", None)
+            if isinstance(custom_metadata, Mapping):
+                raw_digest = custom_metadata.get(digest_key)
+                if not (isinstance(raw_digest, str) and raw_digest):
+                    raw_digest = custom_metadata.get(digest_key_hyphen)
+                if isinstance(raw_digest, str) and raw_digest:
+                    digest = raw_digest
+                    if first_tagged_idx is None:
+                        first_tagged_idx = idx
+            item_digests.append(digest)
+
+        if first_tagged_idx is not None:
+            reversed_digests: List[Optional[str]] = []
+            hit_tombstone = False
+            last_idx = len(sorted_versions) - 1
+            for idx in range(last_idx, first_tagged_idx - 1, -1):
+                digest = item_digests[idx]
+                if digest is not None:
+                    reversed_digests.append(digest)
+                    if len(reversed_digests) >= max_digests:
+                        break
+                    continue
+                # Rewind-tombstone probes are best-effort within
+                # `max_untagged_loads`.
+                if remaining_loads <= 0:
+                    continue
+                item = sorted_versions[idx]
+                mime_type = getattr(item, "mime_type", None)
+                version_num = _parse_version_int(getattr(item, "version", None))
+                if (
+                    mime_type in _REWIND_TOMBSTONE_MIME_TYPES
+                    and version_num is not None
+                ):
+                    remaining_loads -= 1
+                    load_ok, loaded_part = await _call_artifact_service_method(
+                        artifact_service,
+                        "load_artifact",
+                        app_name=app_name,
+                        user_id=user_id,
+                        session_id=session_id,
+                        filename=filename,
+                        version=version_num,
+                    )
+                    if load_ok and loaded_part is None:
+                        reversed_digests.append(None)
+                        hit_tombstone = True
+                        break
+
+            tagged_digests = list(reversed(reversed_digests))
+            prefix_needed = max(0, max_digests - len(tagged_digests))
+            prefix_budget = min(prefix_needed, remaining_loads)
+            if prefix_budget == 0 or first_tagged_idx == 0 or hit_tombstone:
+                return tagged_digests
+
+            prefix_version_ids: List[int] = []
+            for item in sorted_versions[:first_tagged_idx]:
+                version_num = _parse_version_int(getattr(item, "version", None))
+                if version_num is not None:
+                    prefix_version_ids.append(version_num)
+            if not prefix_version_ids:
+                return tagged_digests
+
+            prefix_digests = await _load_version_digests(
+                artifact_service,
+                app_name=app_name,
+                user_id=user_id,
+                session_id=session_id,
+                filename=filename,
+                version_ids=prefix_version_ids[-prefix_budget:],
+            )
+            if prefix_digests is None:
+                return tagged_digests
+            return prefix_digests + tagged_digests
+
+        untagged_version_ids = version_ids
+
+    if untagged_version_ids is None:
+        ok, raw_versions = await _call_artifact_service_method(
+            artifact_service,
+            "list_versions",
+            app_name=app_name,
+            user_id=user_id,
+            session_id=session_id,
+            filename=filename,
+        )
+        if not ok or not isinstance(raw_versions, (list, tuple)):
+            return []
+        filtered: List[int] = []
+        for raw_version in raw_versions:
+            parsed = _parse_version_int(raw_version)
+            if parsed is not None:
+                filtered.append(parsed)
+        untagged_version_ids = sorted(filtered)
+
+    untagged_limit = min(max_digests, remaining_loads)
+    if not untagged_version_ids or untagged_limit <= 0:
+        return []
+
+    loaded_digests = await _load_version_digests(
+        artifact_service,
+        app_name=app_name,
+        user_id=user_id,
+        session_id=session_id,
+        filename=filename,
+        version_ids=untagged_version_ids[-untagged_limit:],
+    )
+    return loaded_digests if loaded_digests is not None else []
+
+
+async def _save_artifact_with_digest(
+    artifact_service: "BaseArtifactService",
+    *,
+    app_name: Optional[str],
+    user_id: Optional[str],
+    session_id: str,
+    filename: Optional[str],
+    artifact: Any,
+    digest: str,
+    supports_custom_metadata: bool,
+) -> Tuple[Any, bool]:
+    """Saves an artifact with digest metadata when supported by the service."""
+    save_kwargs: Dict[str, Any] = {
+        "app_name": app_name,
+        "user_id": user_id,
+        "session_id": session_id,
+        "filename": filename,
+        "artifact": artifact,
+    }
+    if supports_custom_metadata:
+        metadata = {_ARTIFACT_CONTENT_SHA256_METADATA_KEY: digest}
+        try:
+            saved_version = await artifact_service.save_artifact(
+                **save_kwargs,
+                custom_metadata=metadata,
+            )
+            return saved_version, True
+        except (NotImplementedError, TypeError, ValueError) as exc:
+            if not _CUSTOM_METADATA_ERROR_RE.search(str(exc)):
+                raise
+            supports_custom_metadata = False
+    saved_version = await artifact_service.save_artifact(**save_kwargs)
+    return saved_version, supports_custom_metadata
 
 
 class _Authorization:
@@ -1342,28 +1830,63 @@ class AdkApp:
         artifact_service: "BaseArtifactService",
         request: _StreamRunRequest,
     ):
-        """Saves the artifacts."""
-        if request.artifacts:
-            for artifact in request.artifacts:
-                artifact = _Artifact(**artifact)
-                for version_data in sorted(
-                    artifact.versions, key=lambda x: x["version"]
-                ):
-                    version_data = _ArtifactVersion(**version_data)
-                    saved_version = await artifact_service.save_artifact(
-                        app_name=self._app_name(),
-                        user_id=request.user_id,
-                        session_id=session_id,
-                        filename=artifact.file_name,
-                        artifact=version_data.data,
+        """Saves new or changed artifacts while deduplicating prior versions."""
+        if not request.artifacts:
+            return
+
+        app_name = self._app_name()
+        grouped: Dict[Optional[str], List[Tuple[_ArtifactVersion, str]]] = {}
+        for raw_artifact in request.artifacts:
+            artifact = (
+                raw_artifact
+                if isinstance(raw_artifact, _Artifact)
+                else _Artifact(**raw_artifact)
+            )
+            if not artifact.versions:
+                continue
+            entries = grouped.setdefault(artifact.file_name, [])
+            for version_data in _sort_artifact_versions(artifact.versions):
+                digest = _compute_artifact_digest(version_data.data)
+                entries.append((version_data, digest))
+
+        if not grouped:
+            return
+
+        supports_custom_metadata = _supports_custom_metadata(
+            getattr(artifact_service, "save_artifact", None)
+        )
+        for file_name, incoming_entries in grouped.items():
+            incoming_digests = [digest for _, digest in incoming_entries]
+            stored_digests = await _load_stored_artifact_digests(
+                artifact_service,
+                app_name=app_name,
+                user_id=request.user_id,
+                session_id=session_id,
+                filename=file_name,
+                max_digests=len(incoming_digests),
+            )
+            overlap = _find_digest_overlap(stored_digests, incoming_digests)
+            for version_data, digest in incoming_entries[overlap:]:
+                (
+                    saved_version,
+                    supports_custom_metadata,
+                ) = await _save_artifact_with_digest(
+                    artifact_service,
+                    app_name=app_name,
+                    user_id=request.user_id,
+                    session_id=session_id,
+                    filename=file_name,
+                    artifact=version_data.data,
+                    digest=digest,
+                    supports_custom_metadata=supports_custom_metadata,
+                )
+                if saved_version != version_data.version:
+                    _get_logger().debug(
+                        "Artifact '%s' saved at version %s instead of %s",
+                        file_name,
+                        saved_version,
+                        version_data.version,
                     )
-                    if saved_version != version_data.version:
-                        _get_logger().debug(
-                            "Artifact '%s' saved at version %s instead of %s",
-                            artifact.file_name,
-                            saved_version,
-                            version_data.version,
-                        )
 
     async def _convert_response_events(
         self,
