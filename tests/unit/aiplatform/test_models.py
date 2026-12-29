@@ -5192,3 +5192,199 @@ class TestModel:
                 bigquery_source_uri="my-project.my-dataset.my-table",
                 bigquery_destination_output_uri="bq://my-project.my-dataset.my-table",
             )
+
+    @pytest.mark.parametrize("sync", [True, False])
+    @pytest.mark.parametrize(
+        "resource_types, deploy_kwargs, expect_error",
+        [
+            (["DEDICATED_RESOURCES"], {}, True),
+            (
+                ["DEDICATED_RESOURCES", "AUTOMATIC_RESOURCES"],
+                {"autoscaling_target_cpu_utilization": 70},
+                True,
+            ),
+            (["DEDICATED_RESOURCES", "AUTOMATIC_RESOURCES"], {}, False),
+            (["AUTOMATIC_RESOURCES"], {}, False),
+            (["DEDICATED_RESOURCES"], {"machine_type": "c3-standard-4"}, False),
+            (
+                ["DEDICATED_RESOURCES", "SHARED_RESOURCES"],
+                {
+                    "deployment_resource_pool": mock.Mock(
+                        resource_name="projects/p/locations/l/deploymentResourcePools/1"
+                    )
+                },
+                False,
+            ),
+        ],
+    )
+    def test_deploy_custom_universe_checks_machine_type_before_creating_endpoint(
+        self,
+        deploy_model_mock,
+        create_endpoint_mock,
+        resource_types,
+        deploy_kwargs,
+        expect_error,
+        sync,
+    ):
+        """A missing machine_type fails before Model.deploy creates an endpoint."""
+        custom_location = "u-test-region1"
+        custom_universe = "example.com"
+        parent = f"projects/{_TEST_PROJECT}/locations/{custom_location}"
+        tpc_creds = auth_credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = custom_universe
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=custom_location,
+            universe_domain=custom_universe,
+            credentials=tpc_creds,
+        )
+        gca_test_endpoint = gca_endpoint.Endpoint(
+            name=f"{parent}/endpoints/{_TEST_ID}", display_name=_TEST_MODEL_NAME
+        )
+        create_endpoint_mock.return_value.result.return_value = gca_test_endpoint
+
+        with mock.patch.object(
+            model_service_client.ModelServiceClient,
+            "get_model",
+            return_value=gca_model.Model(
+                name=f"{parent}/models/{_TEST_ID}",
+                display_name=_TEST_MODEL_NAME,
+                supported_deployment_resources_types=[
+                    gca_model.Model.DeploymentResourcesType[name]
+                    for name in resource_types
+                ],
+            ),
+        ), mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_test_endpoint,
+        ):
+            tpc_model = models.Model(_TEST_ID)
+            if expect_error:
+                with pytest.raises(ValueError, match="machine_type must be specified"):
+                    tpc_model.deploy(sync=sync, **deploy_kwargs).wait()
+                create_endpoint_mock.assert_not_called()
+                deploy_model_mock.assert_not_called()
+            else:
+                tpc_model.deploy(sync=sync, **deploy_kwargs).wait()
+                create_endpoint_mock.assert_called_once()
+                deploy_model_mock.assert_called_once()
+
+    def test_deploy_omitted_machine_type_custom_universe_vs_public_cloud(
+        self, deploy_model_mock, monkeypatch
+    ):
+        """Model.deploy requires machine_type off googleapis.com and keeps GDU default."""
+        monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+        custom_location = "u-test-region1"
+        custom_universe = "example.com"
+        model_name = (
+            f"projects/{_TEST_PROJECT}/locations/{custom_location}/models/{_TEST_ID}"
+        )
+        endpoint_name = (
+            f"projects/{_TEST_PROJECT}/locations/{custom_location}/endpoints/{_TEST_ID}"
+        )
+        tpc_creds = auth_credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = custom_universe
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=custom_location,
+            universe_domain=custom_universe,
+            credentials=tpc_creds,
+        )
+
+        with mock.patch.object(
+            model_service_client.ModelServiceClient,
+            "get_model",
+            return_value=gca_model.Model(
+                name=model_name,
+                display_name=_TEST_MODEL_NAME,
+                supported_deployment_resources_types=[
+                    gca_model.Model.DeploymentResourcesType.DEDICATED_RESOURCES
+                ],
+            ),
+        ), mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=endpoint_name, display_name=_TEST_MODEL_NAME
+            ),
+        ):
+            tpc_model = models.Model(_TEST_ID)
+            tpc_endpoint = models.Endpoint(_TEST_ID)
+            with pytest.raises(ValueError, match="machine_type must be specified"):
+                tpc_model.deploy(endpoint=tpc_endpoint)
+
+        importlib.reload(initializer)
+        importlib.reload(aiplatform)
+        aiplatform.init(project=_TEST_PROJECT, location=_TEST_LOCATION)
+        gdu_endpoint_name = (
+            f"projects/{_TEST_PROJECT}/locations/{_TEST_LOCATION}/endpoints/{_TEST_ID}"
+        )
+        with mock.patch.object(
+            model_service_client.ModelServiceClient,
+            "get_model",
+            return_value=gca_model.Model(
+                name=_TEST_MODEL_RESOURCE_NAME,
+                display_name=_TEST_MODEL_NAME,
+                supported_deployment_resources_types=[
+                    gca_model.Model.DeploymentResourcesType.DEDICATED_RESOURCES
+                ],
+            ),
+        ), mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=gdu_endpoint_name, display_name=_TEST_MODEL_NAME
+            ),
+        ):
+            gdu_model = models.Model(_TEST_ID)
+            gdu_endpoint = models.Endpoint(_TEST_ID)
+            gdu_model.deploy(endpoint=gdu_endpoint)
+            deployed_model = deploy_model_mock.call_args.kwargs["deployed_model"]
+            assert (
+                deployed_model.dedicated_resources.machine_spec.machine_type
+                == models._DEFAULT_MACHINE_TYPE
+            )
+
+    def test_deploy_uses_bound_client_universe_after_global_reinit(
+        self, deploy_model_mock, create_endpoint_mock, monkeypatch
+    ):
+        """Model.deploy checks the bound api_client universe over global_config."""
+        monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+        custom_location = "u-test-region1"
+        custom_universe = "example.com"
+        parent = f"projects/{_TEST_PROJECT}/locations/{custom_location}"
+        custom_creds = auth_credentials.AnonymousCredentials()
+        custom_creds._universe_domain = custom_universe
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=custom_location,
+            universe_domain=custom_universe,
+            credentials=custom_creds,
+        )
+
+        with mock.patch.object(
+            model_service_client.ModelServiceClient,
+            "get_model",
+            return_value=gca_model.Model(
+                name=f"{parent}/models/{_TEST_ID}",
+                display_name=_TEST_MODEL_NAME,
+                supported_deployment_resources_types=[
+                    gca_model.Model.DeploymentResourcesType.DEDICATED_RESOURCES
+                ],
+            ),
+        ):
+            custom_model = models.Model(_TEST_ID)
+
+            # Re-initializing global_config back to googleapis.com must not
+            # bypass the machine_type check on a model bound to a custom universe.
+            aiplatform.init(
+                project=_TEST_PROJECT,
+                location=_TEST_LOCATION,
+                universe_domain="googleapis.com",
+                credentials=auth_credentials.AnonymousCredentials(),
+            )
+            with pytest.raises(ValueError, match="machine_type must be specified"):
+                custom_model.deploy()
+            create_endpoint_mock.assert_not_called()
+            deploy_model_mock.assert_not_called()

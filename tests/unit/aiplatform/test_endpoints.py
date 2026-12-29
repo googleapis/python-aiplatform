@@ -20,6 +20,7 @@ from datetime import datetime, timedelta
 from importlib import reload
 import json
 import ssl
+import types
 import aiohttp
 from aiohttp import web as aiohttp_web
 import requests
@@ -4638,6 +4639,606 @@ class TestEndpoint:
         sdk_undeploy_all_mock.assert_called_once()
 
         delete_endpoint_mock.assert_called_once_with(name=_TEST_ENDPOINT_NAME)
+
+    def test_raw_predict_and_stream_custom_universe(self):
+        """raw_predict, predict(use_raw_predict=True), and stream_raw_predict use custom universe."""
+        custom_location = "u-test-region1"
+        custom_universe = "example.com"
+        endpoint_name = (
+            f"projects/{_TEST_PROJECT}/locations/{custom_location}/endpoints/{_TEST_ID}"
+        )
+        tpc_creds = auth_credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = custom_universe
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=custom_location,
+            universe_domain=custom_universe,
+            credentials=tpc_creds,
+        )
+
+        resp = requests.Response()
+        resp.status_code = 200
+        resp.headers[models._RAW_PREDICT_DEPLOYED_MODEL_ID_KEY] = _TEST_ID
+        resp.headers[models._RAW_PREDICT_MODEL_RESOURCE_KEY] = _TEST_MODEL_NAME
+        resp.headers[models._RAW_PREDICT_MODEL_VERSION_ID_KEY] = "1"
+        resp._content = json.dumps({"predictions": _TEST_PREDICTION}).encode("utf-8")
+
+        stream_resp = mock.Mock(spec=requests.Response)
+        stream_resp.status_code = 200
+        stream_resp.iter_lines.return_value = iter([b'{"predictions": [1]}'])
+
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=endpoint_name, display_name=_TEST_DISPLAY_NAME
+            ),
+        ), mock.patch.object(
+            google_auth_requests.AuthorizedSession, "post"
+        ) as post_mock:
+            test_endpoint = models.Endpoint(_TEST_ID)
+
+            post_mock.return_value = resp
+            test_endpoint.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+            )
+            expected_raw_url = (
+                f"https://{custom_location}-aiplatform.{custom_universe}"
+                f"/v1/{endpoint_name}:rawPredict"
+            )
+            post_mock.assert_called_with(
+                url=expected_raw_url,
+                data=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+                timeout=None,
+            )
+
+            prediction = test_endpoint.predict(
+                instances=_TEST_INSTANCES,
+                use_raw_predict=True,
+            )
+            assert prediction.predictions == _TEST_PREDICTION
+            assert post_mock.call_args.kwargs["url"] == expected_raw_url
+
+            post_mock.return_value = mock.MagicMock()
+            post_mock.return_value.__enter__.return_value = stream_resp
+            chunks = list(
+                test_endpoint.stream_raw_predict(
+                    body=_TEST_RAW_INPUTS,
+                    headers={"Content-Type": "application/json"},
+                )
+            )
+            assert chunks == [b'{"predictions": [1]}']
+            assert post_mock.call_args.kwargs["url"] == (
+                f"https://{custom_location}-aiplatform.{custom_universe}"
+                f"/v1/{endpoint_name}:streamRawPredict"
+            )
+
+    @pytest.mark.parametrize(
+        "api_endpoint, expected_base_url",
+        [
+            ("custom-endpoint.example.com", "https://custom-endpoint.example.com"),
+            ("custom-endpoint.example.com/", "https://custom-endpoint.example.com"),
+            (
+                "https://custom-endpoint.example.com/",
+                "https://custom-endpoint.example.com",
+            ),
+            ("http://localhost:8080", "http://localhost:8080"),
+        ],
+    )
+    def test_raw_predict_endpoint_precedence_and_public_cloud(
+        self, monkeypatch, api_endpoint, expected_base_url
+    ):
+        """Explicit api_endpoint and dedicated DNS take precedence; GDU stays unchanged."""
+        monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+        custom_location = "u-test-region1"
+        custom_universe = "example.com"
+        endpoint_name = (
+            f"projects/{_TEST_PROJECT}/locations/{custom_location}/endpoints/{_TEST_ID}"
+        )
+        tpc_creds = auth_credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = custom_universe
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=custom_location,
+            universe_domain=custom_universe,
+            api_endpoint=api_endpoint,
+            credentials=tpc_creds,
+        )
+
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = b'{"predictions": []}'
+
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=endpoint_name, display_name=_TEST_DISPLAY_NAME
+            ),
+        ), mock.patch.object(
+            google_auth_requests.AuthorizedSession, "post", return_value=resp
+        ) as post_mock:
+            test_endpoint = models.Endpoint(_TEST_ID)
+            test_endpoint.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+            )
+            assert post_mock.call_args.kwargs["url"] == (
+                f"{expected_base_url}/v1/{endpoint_name}:rawPredict"
+            )
+
+        dedicated_dns = "123.u-test-region1-456.prediction.vertexai.example.com"
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=endpoint_name,
+                display_name=_TEST_DISPLAY_NAME,
+                dedicated_endpoint_enabled=True,
+                dedicated_endpoint_dns=dedicated_dns,
+            ),
+        ), mock.patch.object(
+            google_auth_requests.AuthorizedSession, "post", return_value=resp
+        ) as post_mock:
+            dedicated_endpoint = models.Endpoint(_TEST_ID)
+            dedicated_endpoint.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+            )
+            assert post_mock.call_args.kwargs["url"] == (
+                f"https://{dedicated_dns}/v1/{endpoint_name}:rawPredict"
+            )
+
+        # Public-cloud URL stays unchanged on googleapis.com.
+        reload(initializer)
+        reload(aiplatform)
+        aiplatform.init(project=_TEST_PROJECT, location=_TEST_LOCATION)
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=_TEST_ENDPOINT_NAME, display_name=_TEST_DISPLAY_NAME
+            ),
+        ), mock.patch.object(
+            google_auth_requests.AuthorizedSession, "post", return_value=resp
+        ) as post_mock:
+            gdu_endpoint = models.Endpoint(_TEST_ID)
+            gdu_endpoint.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+            )
+            assert post_mock.call_args.kwargs["url"] == (
+                f"https://{_TEST_LOCATION}-aiplatform.googleapis.com"
+                f"/v1/{_TEST_ENDPOINT_NAME}:rawPredict"
+            )
+
+            # raw_predict follows the prediction host if it differs from the API host.
+            with mock.patch.object(
+                aiplatform.constants.base,
+                "PREDICTION_API_BASE_PATH",
+                "prediction.googleapis.com",
+            ):
+                gdu_endpoint.raw_predict(
+                    body=_TEST_RAW_INPUTS,
+                    headers={"Content-Type": "application/json"},
+                )
+            assert post_mock.call_args.kwargs["url"] == (
+                f"https://{_TEST_LOCATION}-prediction.googleapis.com"
+                f"/v1/{_TEST_ENDPOINT_NAME}:rawPredict"
+            )
+
+    def test_raw_predict_cross_universe_reinit_and_parity_guard(self, monkeypatch):
+        """Bound endpoints keep their universe and reject mismatched creds."""
+        monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+        region_a = "u-test-region1"
+        region_b = "u-test-region2"
+        universe_a = "universe-a.example.com"
+        universe_b = "universe-b.example.com"
+        endpoint_name = (
+            f"projects/{_TEST_PROJECT}/locations/{region_a}/endpoints/{_TEST_ID}"
+        )
+        creds_a = auth_credentials.AnonymousCredentials()
+        creds_a._universe_domain = universe_a
+        creds_b = auth_credentials.AnonymousCredentials()
+        creds_b._universe_domain = universe_b
+
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=region_a,
+            universe_domain=universe_a,
+            credentials=creds_a,
+        )
+
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = b'{"predictions": []}'
+        stream_resp = mock.Mock(spec=requests.Response)
+        stream_resp.status_code = 200
+        stream_resp.iter_lines.return_value = iter([b'{"predictions": [1]}'])
+
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=endpoint_name, display_name=_TEST_DISPLAY_NAME
+            ),
+        ), mock.patch.object(
+            google_auth_requests.AuthorizedSession, "post"
+        ) as post_mock:
+            ep = models.Endpoint(_TEST_ID)
+
+            # Re-initializing global_config to another universe and endpoint
+            # must not redirect the existing endpoint's cached credentials.
+            aiplatform.init(
+                project=_TEST_PROJECT,
+                location=region_b,
+                universe_domain=universe_b,
+                api_endpoint=f"custom.{universe_b}",
+                credentials=creds_b,
+            )
+
+            post_mock.return_value = resp
+            ep.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+            )
+            assert post_mock.call_args.kwargs["url"] == (
+                f"https://{region_a}-aiplatform.{universe_a}"
+                f"/v1/{endpoint_name}:rawPredict"
+            )
+
+            post_mock.return_value = mock.MagicMock()
+            post_mock.return_value.__enter__.return_value = stream_resp
+            assert list(
+                ep.stream_raw_predict(
+                    body=_TEST_RAW_INPUTS,
+                    headers={"Content-Type": "application/json"},
+                )
+            ) == [b'{"predictions": [1]}']
+            assert post_mock.call_args.kwargs["url"] == (
+                f"https://{region_a}-aiplatform.{universe_a}"
+                f"/v1/{endpoint_name}:streamRawPredict"
+            )
+
+            # Parity check still fails closed if api_client is unbound and
+            # global_config points to a different universe than credentials.
+            unbound_client = mock.Mock(spec=["get_endpoint"])
+            unbound_client.get_endpoint.return_value = gca_endpoint.Endpoint(
+                name=endpoint_name, display_name=_TEST_DISPLAY_NAME
+            )
+            ep.api_client = unbound_client
+            with pytest.raises(ValueError, match="does not match credentials"):
+                ep.raw_predict(
+                    body=_TEST_RAW_INPUTS,
+                    headers={"Content-Type": "application/json"},
+                )
+
+    @pytest.mark.parametrize(
+        "endpoint_location,expected_host",
+        [
+            (_TEST_LOCATION_2, f"{_TEST_LOCATION_2}-aiplatform.googleapis.com"),
+            ("us", "aiplatform.us.rep.googleapis.com"),
+            ("eu", "aiplatform.eu.rep.googleapis.com"),
+        ],
+    )
+    @pytest.mark.parametrize("init_location", [_TEST_LOCATION, "global"])
+    def test_raw_predict_preserves_regional_host_across_init_locations(
+        self, monkeypatch, init_location, endpoint_location, expected_host
+    ):
+        """Regional and mREP endpoints keep their host under init(location='global')."""
+        monkeypatch.delenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", raising=False)
+        aiplatform.init(project=_TEST_PROJECT, location=init_location)
+        endpoint_name = (
+            f"projects/{_TEST_PROJECT}/locations/{endpoint_location}"
+            f"/endpoints/{_TEST_ID}"
+        )
+
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = b'{"predictions": []}'
+        stream_resp = mock.Mock(spec=requests.Response)
+        stream_resp.status_code = 200
+        stream_resp.iter_lines.return_value = iter([b'{"predictions": [1]}'])
+
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=endpoint_name,
+                display_name=_TEST_DISPLAY_NAME,
+            ),
+        ), mock.patch.object(
+            google_auth_requests.AuthorizedSession, "post"
+        ) as post_mock:
+            regional_ep = models.Endpoint(endpoint_name)
+
+            post_mock.return_value = resp
+            regional_ep.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+            )
+            assert post_mock.call_args.kwargs["url"] == (
+                f"https://{expected_host}/v1/{endpoint_name}:rawPredict"
+            )
+
+            post_mock.return_value = mock.MagicMock()
+            post_mock.return_value.__enter__.return_value = stream_resp
+            assert list(
+                regional_ep.stream_raw_predict(
+                    body=_TEST_RAW_INPUTS,
+                    headers={"Content-Type": "application/json"},
+                )
+            ) == [b'{"predictions": [1]}']
+            assert post_mock.call_args.kwargs["url"] == (
+                f"https://{expected_host}/v1/{endpoint_name}:streamRawPredict"
+            )
+
+            # Re-initializing global_config to global afterward still keeps
+            # the endpoint's bound host.
+            aiplatform.init(project=_TEST_PROJECT, location="global")
+            post_mock.return_value = resp
+            regional_ep.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+            )
+            assert post_mock.call_args.kwargs["url"] == (
+                f"https://{expected_host}/v1/{endpoint_name}:rawPredict"
+            )
+
+    @pytest.mark.parametrize("blank_endpoint", ["", "   "])
+    def test_get_client_api_endpoint_returns_none_for_blank(self, blank_endpoint):
+        """Blank bound api_endpoint values return None, not an empty string."""
+        client = types.SimpleNamespace(
+            _client_options=types.SimpleNamespace(api_endpoint=blank_endpoint),
+            api_endpoint=blank_endpoint,
+        )
+        assert models._get_client_api_endpoint(client) is None
+
+    @pytest.mark.asyncio
+    async def test_credentials_scoped_via_with_scopes_if_required(
+        self, predict_endpoint_aiohttp_mock
+    ):
+        """Impersonated credentials receive scopes via with_scopes_if_required, not _scopes."""
+
+        class _FakeImpersonatedCredentials(
+            auth_credentials.Scoped, auth_credentials.Credentials
+        ):
+            """Minimal Scoped credentials storing target scopes separately from _scopes."""
+
+            def __init__(self, target_scopes=None, universe_domain="googleapis.com"):
+                super().__init__()
+                self._target_scopes = target_scopes
+                self._universe_domain = universe_domain
+                self.token = "scoped-token" if target_scopes else None
+                self.refreshed = False
+
+            @property
+            def requires_scopes(self):
+                return not self._target_scopes
+
+            @property
+            def scopes(self):
+                return self._target_scopes
+
+            def with_scopes(self, scopes, default_scopes=None):
+                return _FakeImpersonatedCredentials(
+                    target_scopes=list(scopes or default_scopes),
+                    universe_domain=self._universe_domain,
+                )
+
+            def refresh(self, request):
+                self.refreshed = True
+                if self._target_scopes:
+                    self.token = "refreshed-scoped-token"
+
+        unscoped_creds = _FakeImpersonatedCredentials()
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=unscoped_creds,
+        )
+        resp = requests.Response()
+        resp.status_code = 200
+        resp._content = b'{"predictions": []}'
+        resp._content_consumed = True
+
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=_TEST_ENDPOINT_NAME, display_name=_TEST_DISPLAY_NAME
+            ),
+        ), mock.patch.object(
+            google_auth_requests.AuthorizedSession, "post", return_value=resp
+        ):
+            ep = models.Endpoint(_TEST_ID)
+            ep.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+            )
+            assert ep.authorized_session.credentials.scopes == (
+                aiplatform.constants.base.DEFAULT_AUTHED_SCOPES
+            )
+            assert unscoped_creds._scopes is None
+            assert unscoped_creds.scopes is None
+
+            # A new endpoint has no session yet, so streaming scopes its own.
+            stream_ep = models.Endpoint(_TEST_ID)
+            list(
+                stream_ep.stream_raw_predict(
+                    body=_TEST_RAW_INPUTS,
+                    headers={"Content-Type": "application/json"},
+                )
+            )
+            assert stream_ep.authorized_session.credentials.scopes == (
+                aiplatform.constants.base.DEFAULT_AUTHED_SCOPES
+            )
+
+            custom_scopes = ["https://www.googleapis.com/auth/custom"]
+            scoped_ep = models.Endpoint(
+                _TEST_ID,
+                credentials=_FakeImpersonatedCredentials(target_scopes=custom_scopes),
+            )
+            scoped_ep.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+            )
+            assert scoped_ep.authorized_session.credentials.scopes == custom_scopes
+
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=_TEST_ENDPOINT_NAME,
+                display_name=_TEST_DISPLAY_NAME,
+                dedicated_endpoint_enabled=True,
+                dedicated_endpoint_dns=_TEST_DEDICATED_ENDPOINT_DNS,
+            ),
+        ):
+            ded_ep = models.Endpoint(_TEST_ENDPOINT_NAME)
+            await ded_ep.predict_async(instances=_TEST_INSTANCES)
+            call_headers = predict_endpoint_aiohttp_mock.call_args.kwargs["headers"]
+            assert call_headers["Authorization"] == "Bearer refreshed-scoped-token"
+            assert unscoped_creds._scopes is None
+
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=_TEST_ENDPOINT_NAME,
+                display_name=_TEST_DISPLAY_NAME,
+                private_service_connect_config=(
+                    gca_service_networking.PrivateServiceConnectConfig(
+                        enable_private_service_connect=True,
+                        project_allowlist=_TEST_PROJECT_ALLOWLIST,
+                    )
+                ),
+            ),
+        ), mock.patch.object(
+            google_auth_requests.AuthorizedSession, "post", return_value=resp
+        ):
+            priv_ep = models.PrivateEndpoint(_TEST_ID)
+            priv_ep.raw_predict(
+                body=_TEST_RAW_INPUTS,
+                headers={"Content-Type": "application/json"},
+                endpoint_override="10.128.0.26",
+            )
+            assert priv_ep._authorized_session.credentials.scopes == (
+                aiplatform.constants.base.DEFAULT_AUTHED_SCOPES
+            )
+            assert unscoped_creds._scopes is None
+
+    def test_deploy_omitted_machine_type_custom_universe_raises(
+        self, deploy_model_mock
+    ):
+        """Endpoint.deploy requires explicit machine_type on custom universes."""
+        custom_location = "u-test-region1"
+        custom_universe = "example.com"
+        endpoint_name = (
+            f"projects/{_TEST_PROJECT}/locations/{custom_location}/endpoints/{_TEST_ID}"
+        )
+        model_name = (
+            f"projects/{_TEST_PROJECT}/locations/{custom_location}/models/{_TEST_ID}"
+        )
+        tpc_creds = auth_credentials.AnonymousCredentials()
+        tpc_creds._universe_domain = custom_universe
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=custom_location,
+            universe_domain=custom_universe,
+            credentials=tpc_creds,
+        )
+
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=endpoint_name, display_name=_TEST_DISPLAY_NAME
+            ),
+        ), mock.patch.object(
+            model_service_client.ModelServiceClient,
+            "get_model",
+            return_value=gca_model.Model(
+                name=model_name,
+                display_name=_TEST_DISPLAY_NAME,
+                supported_deployment_resources_types=[
+                    gca_model.Model.DeploymentResourcesType.DEDICATED_RESOURCES
+                ],
+            ),
+        ):
+            ep = models.Endpoint(_TEST_ID)
+            test_model = models.Model(_TEST_ID)
+
+            with pytest.raises(ValueError, match="machine_type must be specified"):
+                ep.deploy(model=test_model)
+
+            ep.deploy(model=test_model, machine_type="c3-standard-4")
+            deployed_model = deploy_model_mock.call_args.kwargs["deployed_model"]
+            assert (
+                deployed_model.dedicated_resources.machine_spec.machine_type
+                == "c3-standard-4"
+            )
+
+            # Re-initializing global_config to googleapis.com does not relax
+            # the check on an endpoint bound to a custom universe.
+            aiplatform.init(
+                project=_TEST_PROJECT,
+                location=_TEST_LOCATION,
+                universe_domain="googleapis.com",
+                credentials=auth_credentials.AnonymousCredentials(),
+            )
+            with pytest.raises(ValueError, match="machine_type must be specified"):
+                ep.deploy(model=test_model)
+
+            # select_version("v1beta1") returns WrappedClient on gpu_partition_size;
+            # reading its bound universe must not instantiate a v1beta1 client.
+            with mock.patch.object(
+                endpoint_service_client_v1beta1.EndpointServiceClient,
+                "__init__",
+                return_value=None,
+            ) as v1beta1_client_init_mock:
+                with pytest.raises(ValueError, match="machine_type must be specified"):
+                    ep.deploy(model=test_model, gpu_partition_size="1g.5gb")
+                v1beta1_client_init_mock.assert_not_called()
+
+        # Conversely, a public-cloud endpoint keeps its default machine_type
+        # after global_config is re-initialized to a custom universe.
+        reload(initializer)
+        reload(aiplatform)
+        aiplatform.init(project=_TEST_PROJECT, location=_TEST_LOCATION)
+        with mock.patch.object(
+            endpoint_service_client.EndpointServiceClient,
+            "get_endpoint",
+            return_value=gca_endpoint.Endpoint(
+                name=_TEST_ENDPOINT_NAME, display_name=_TEST_DISPLAY_NAME
+            ),
+        ), mock.patch.object(
+            model_service_client.ModelServiceClient,
+            "get_model",
+            return_value=gca_model.Model(
+                name=_TEST_MODEL_NAME,
+                display_name=_TEST_DISPLAY_NAME,
+                supported_deployment_resources_types=[
+                    gca_model.Model.DeploymentResourcesType.DEDICATED_RESOURCES
+                ],
+            ),
+        ):
+            gdu_ep = models.Endpoint(_TEST_ID)
+            gdu_model = models.Model(_TEST_ID)
+            aiplatform.init(
+                project=_TEST_PROJECT,
+                location=custom_location,
+                universe_domain=custom_universe,
+                credentials=tpc_creds,
+            )
+            gdu_ep.deploy(model=gdu_model)
+            deployed_model = deploy_model_mock.call_args.kwargs["deployed_model"]
+            assert (
+                deployed_model.dedicated_resources.machine_spec.machine_type
+                == models._DEFAULT_MACHINE_TYPE
+            )
 
 
 class TestPrivateEndpoint:

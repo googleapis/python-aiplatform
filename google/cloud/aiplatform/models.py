@@ -111,6 +111,97 @@ _SUPPORTED_EVAL_PREDICTION_TYPES = [
 ]
 
 
+def _get_client_universe_domain(api_client: Any) -> Optional[str]:
+    """Returns the universe domain bound to `api_client`, if available."""
+    client = api_client
+    while isinstance(client, initializer._ClientWrapperThatAddsDefaultMetadata):
+        client = client._client
+    if isinstance(client, utils.ClientWithOverride):
+        default_client = client._clients[client._default_version]
+        if client._is_temporary:
+            client_opts = getattr(default_client, "_client_options", None)
+            universe_domain = getattr(client_opts, "universe_domain", None)
+        else:
+            universe_domain = getattr(default_client, "universe_domain", None)
+            if not isinstance(universe_domain, str) or not universe_domain.strip():
+                client_opts = getattr(default_client, "_client_options", None)
+                universe_domain = getattr(client_opts, "universe_domain", None)
+    elif isinstance(client, utils.ClientWithOverride.WrappedClient):
+        client_opts = getattr(client, "_client_options", None)
+        universe_domain = getattr(client_opts, "universe_domain", None)
+    else:
+        universe_domain = getattr(client, "universe_domain", None)
+        if not isinstance(universe_domain, str) or not universe_domain.strip():
+            client_opts = getattr(client, "_client_options", None)
+            universe_domain = getattr(client_opts, "universe_domain", None)
+    if isinstance(universe_domain, str) and universe_domain.strip():
+        return universe_domain.strip()
+    return None
+
+
+def _get_client_api_endpoint(api_client: Any) -> Optional[str]:
+    """Returns the API endpoint bound to `api_client`, if available."""
+    client = api_client
+    while isinstance(client, initializer._ClientWrapperThatAddsDefaultMetadata):
+        client = client._client
+    if isinstance(client, utils.ClientWithOverride):
+        default_client = client._clients[client._default_version]
+        client_opts = getattr(default_client, "_client_options", None)
+        api_endpoint = getattr(client_opts, "api_endpoint", None)
+        if not client._is_temporary and (
+            not isinstance(api_endpoint, str) or not api_endpoint.strip()
+        ):
+            api_endpoint = getattr(default_client, "api_endpoint", None)
+    elif isinstance(client, utils.ClientWithOverride.WrappedClient):
+        client_opts = getattr(client, "_client_options", None)
+        api_endpoint = getattr(client_opts, "api_endpoint", None)
+    else:
+        client_opts = getattr(client, "_client_options", None)
+        api_endpoint = getattr(client_opts, "api_endpoint", None)
+        if not isinstance(api_endpoint, str) or not api_endpoint.strip():
+            api_endpoint = getattr(client, "api_endpoint", None)
+    if isinstance(api_endpoint, str) and api_endpoint.strip():
+        return api_endpoint.strip()
+    return None
+
+
+def _format_default_regional_endpoint(location: str, service_base_path: str) -> str:
+    """Returns the default endpoint host for `location` and `service_base_path`."""
+    normalized_location = location.lower()
+    if normalized_location == "global":
+        return service_base_path
+    if utils.is_mrep_location(normalized_location):
+        return utils.mrep_endpoint(service_base_path, normalized_location)
+    return f"{normalized_location}-{service_base_path}"
+
+
+def _validate_default_machine_type(
+    api_client: Any = None,
+    credentials: Optional[auth_credentials.Credentials] = None,
+) -> None:
+    """Checks that a deployment may fall back to the default machine type.
+
+    Args:
+        api_client: Optional bound service client to inspect for universe
+            domain before falling back to global config.
+        credentials: Optional loaded credentials to inspect for universe domain.
+
+    Raises:
+        ValueError: If a custom universe domain is active.
+    """
+    bound_universe = _get_client_universe_domain(api_client)
+    effective_universe = initializer.global_config.get_effective_universe_domain(
+        universe_domain=bound_universe,
+        credentials=credentials,
+    )
+    if effective_universe.lower() != constants.base.DEFAULT_UNIVERSE_DOMAIN.lower():
+        raise ValueError(
+            "machine_type must be specified when deploying to a custom universe "
+            f"domain; the default machine_type '{_DEFAULT_MACHINE_TYPE}' is not "
+            "available in all universes."
+        )
+
+
 class VersionInfo(NamedTuple):
     """VersionInfo class envelopes returned Model version information.
 
@@ -1408,7 +1499,10 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 provided if traffic_percentage is provided.
             machine_type (str):
                 Optional. The type of machine. Not specifying machine type will
-                result in model to be deployed with automatic resources.
+                result in model to be deployed with automatic resources when
+                supported, or the default `n1-standard-2` machine type on
+                `googleapis.com`. Required for dedicated-resource deployments
+                on custom universe domains.
             min_replica_count (int):
                 Optional. The minimum number of machine replicas this deployed
                 model will be always deployed on. If traffic against it increases,
@@ -1523,6 +1617,10 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 set, the model deploy/mutate operation will succeed once
                 available_replica_count reaches required_replica_count, and the
                 rest of the replicas will be retried.
+
+        Raises:
+            ValueError: If `machine_type` is omitted for a dedicated-resource
+                deployment on a custom universe domain.
         """
         self._sync_gca_resource_if_skipped()
 
@@ -1642,7 +1740,10 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 provided if traffic_percentage is provided.
             machine_type (str):
                 Optional. The type of machine. Not specifying machine type will
-                result in model to be deployed with automatic resources.
+                result in model to be deployed with automatic resources when
+                supported, or the default `n1-standard-2` machine type on
+                `googleapis.com`. Required for dedicated-resource deployments
+                on custom universe domains.
             min_replica_count (int):
                 Optional. The minimum number of machine replicas this deployed
                 model will be always deployed on. If traffic against it increases,
@@ -1876,7 +1977,10 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 provided if traffic_percentage is provided.
             machine_type (str):
                 Optional. The type of machine. Not specifying machine type will
-                result in model to be deployed with automatic resources.
+                result in model to be deployed with automatic resources when
+                supported, or the default `n1-standard-2` machine type on
+                `googleapis.com`. Required for dedicated-resource deployments
+                on custom universe domains.
             min_replica_count (int):
                 Optional. The minimum number of machine replicas this deployed
                 model will be always deployed on. If traffic against it increases,
@@ -2149,6 +2253,10 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 )
 
             if use_dedicated_resources and not machine_type:
+                _validate_default_machine_type(
+                    api_client=api_client,
+                    credentials=getattr(model, "credentials", None),
+                )
                 machine_type = _DEFAULT_MACHINE_TYPE
                 _LOGGER.info(f"Using default machine_type: {machine_type}")
 
@@ -2656,9 +2764,11 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
             )
 
         if not self.authorized_session:
-            self.credentials._scopes = constants.base.DEFAULT_AUTHED_SCOPES
+            scoped_credentials = auth_credentials.with_scopes_if_required(
+                self.credentials, scopes=constants.base.DEFAULT_AUTHED_SCOPES
+            )
             self.authorized_session = google_auth_requests.AuthorizedSession(
-                self.credentials
+                scoped_credentials
             )
 
         if timeout is not None and timeout > google_auth_requests._DEFAULT_TIMEOUT:
@@ -2800,10 +2910,12 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
 
         # Refresh the bearer token per call. ``AuthorizedSession`` (sync)
         # handles refresh internally; in the async path we do it explicitly.
-        self.credentials._scopes = constants.base.DEFAULT_AUTHED_SCOPES
-        self.credentials.refresh(google_auth_requests.Request())
+        scoped_credentials = auth_credentials.with_scopes_if_required(
+            self.credentials, scopes=constants.base.DEFAULT_AUTHED_SCOPES
+        )
+        scoped_credentials.refresh(google_auth_requests.Request())
         headers = {
-            "Authorization": f"Bearer {self.credentials.token}",
+            "Authorization": f"Bearer {scoped_credentials.token}",
             "Content-Type": "application/json",
         }
         url = f"https://{self.dedicated_endpoint_dns}/v1/{self.resource_name}:predict"
@@ -2847,6 +2959,81 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
             model_version_id=prediction_response.get("modelVersionId"),
         )
 
+    def _get_raw_predict_base_url(self) -> str:
+        """Returns the HTTPS base URL for raw prediction endpoints."""
+        api_client = getattr(self, "api_client", None)
+        bound_universe = _get_client_universe_domain(api_client)
+        effective_universe = initializer.global_config.get_effective_universe_domain(
+            universe_domain=bound_universe,
+            credentials=self.credentials,
+        )
+        initializer.global_config._validate_universe_domain_parity(
+            effective_universe=effective_universe,
+            credentials=self.credentials,
+        )
+        bound_endpoint = _get_client_api_endpoint(api_client)
+        is_default_universe = (
+            effective_universe.lower() == constants.base.DEFAULT_UNIVERSE_DOMAIN.lower()
+        )
+        if bound_endpoint:
+            api_endpoint = bound_endpoint
+            if (
+                is_default_universe
+                and self.location
+                and self.location.lower() != "global"
+            ):
+                default_api_endpoint = _format_default_regional_endpoint(
+                    location=self.location,
+                    service_base_path=constants.base.API_BASE_PATH,
+                )
+                normalized_bound = bound_endpoint.rstrip("/")
+                # initializer.get_client_options collapses to API_BASE_PATH when
+                # global_config._location == "global"; restore the regional host
+                # for regional endpoints unless an explicit api_endpoint matches.
+                if normalized_bound == default_api_endpoint or (
+                    normalized_bound == constants.base.API_BASE_PATH
+                    and (initializer.global_config.api_endpoint or "").rstrip("/")
+                    != normalized_bound
+                ):
+                    api_endpoint = _format_default_regional_endpoint(
+                        location=self.location,
+                        service_base_path=constants.base.PREDICTION_API_BASE_PATH,
+                    )
+        elif bound_universe is not None and (
+            initializer.global_config.get_effective_universe_domain().lower()
+            != effective_universe.lower()
+        ):
+            utils.validate_region(self.location, universe_domain=effective_universe)
+            service_base_path = (
+                constants.base.PREDICTION_API_BASE_PATH
+                if is_default_universe
+                else f"aiplatform.{effective_universe}"
+            )
+            api_endpoint = _format_default_regional_endpoint(
+                location=self.location,
+                service_base_path=service_base_path,
+            )
+        elif (
+            is_default_universe
+            and initializer.global_config.api_endpoint is None
+            and self.location
+            and self.location.lower() != "global"
+        ):
+            utils.validate_region(self.location, universe_domain=effective_universe)
+            api_endpoint = _format_default_regional_endpoint(
+                location=self.location,
+                service_base_path=constants.base.PREDICTION_API_BASE_PATH,
+            )
+        else:
+            api_endpoint = initializer.global_config.get_client_options(
+                location_override=self.location,
+                universe_domain=effective_universe,
+            ).api_endpoint
+        api_endpoint = api_endpoint.rstrip("/")
+        if api_endpoint.lower().startswith(("https://", "http://")):
+            return api_endpoint
+        return f"https://{api_endpoint}"
+
     def raw_predict(
         self,
         body: bytes,
@@ -2883,9 +3070,11 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
             ImportError: If there is an issue importing the `TCPKeepAliveAdapter` package.
         """
         if not self.authorized_session:
-            self.credentials._scopes = constants.base.DEFAULT_AUTHED_SCOPES
+            scoped_credentials = auth_credentials.with_scopes_if_required(
+                self.credentials, scopes=constants.base.DEFAULT_AUTHED_SCOPES
+            )
             self.authorized_session = google_auth_requests.AuthorizedSession(
-                self.credentials
+                scoped_credentials
             )
 
         if self.dedicated_endpoint_enabled:
@@ -2910,7 +3099,7 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 keep_alive = TCPKeepAliveAdapter(idle=120, count=100, interval=100)
                 self.authorized_session.mount("https://", keep_alive)
         else:
-            url = f"https://{self.location}-{constants.base.API_BASE_PATH}/v1/projects/{self.project}/locations/{self.location}/endpoints/{self.name}:rawPredict"
+            url = f"{self._get_raw_predict_base_url()}/v1/projects/{self.project}/locations/{self.location}/endpoints/{self.name}:rawPredict"
 
         return self.authorized_session.post(
             url=url, data=body, headers=headers, timeout=timeout
@@ -2955,9 +3144,11 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 The streaming prediction results.
         """
         if not self.authorized_session:
-            self.credentials._scopes = constants.base.DEFAULT_AUTHED_SCOPES
+            scoped_credentials = auth_credentials.with_scopes_if_required(
+                self.credentials, scopes=constants.base.DEFAULT_AUTHED_SCOPES
+            )
             self.authorized_session = google_auth_requests.AuthorizedSession(
-                self.credentials
+                scoped_credentials
             )
 
         if self.dedicated_endpoint_enabled:
@@ -2968,7 +3159,7 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 )
             url = f"https://{self.dedicated_endpoint_dns}/v1/{self.resource_name}:streamRawPredict"
         else:
-            url = f"https://{self.location}-{constants.base.API_BASE_PATH}/v1/projects/{self.project}/locations/{self.location}/endpoints/{self.name}:streamRawPredict"
+            url = f"{self._get_raw_predict_base_url()}/v1/projects/{self.project}/locations/{self.location}/endpoints/{self.name}:streamRawPredict"
 
         with self.authorized_session.post(
             url=url,
@@ -3503,9 +3694,11 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
             ImportError: If there is an issue importing the `TCPKeepAliveAdapter` package.
         """
         if not self.authorized_session:
-            self.credentials._scopes = constants.base.DEFAULT_AUTHED_SCOPES
+            scoped_credentials = auth_credentials.with_scopes_if_required(
+                self.credentials, scopes=constants.base.DEFAULT_AUTHED_SCOPES
+            )
             self.authorized_session = google_auth_requests.AuthorizedSession(
-                self.credentials
+                scoped_credentials
             )
         if not self.dedicated_endpoint_enabled:
             raise ValueError(
@@ -4208,9 +4401,11 @@ class PrivateEndpoint(Endpoint):
                 )
 
             if not self._authorized_session:
-                self.credentials._scopes = constants.base.DEFAULT_AUTHED_SCOPES
+                scoped_credentials = auth_credentials.with_scopes_if_required(
+                    self.credentials, scopes=constants.base.DEFAULT_AUTHED_SCOPES
+                )
                 self._authorized_session = google_auth_requests.AuthorizedSession(
-                    self.credentials,
+                    scoped_credentials,
                 )
                 self._authorized_session.verify = False
 
@@ -4313,9 +4508,11 @@ class PrivateEndpoint(Endpoint):
                 )
 
             if not self._authorized_session:
-                self.credentials._scopes = constants.base.DEFAULT_AUTHED_SCOPES
+                scoped_credentials = auth_credentials.with_scopes_if_required(
+                    self.credentials, scopes=constants.base.DEFAULT_AUTHED_SCOPES
+                )
                 self._authorized_session = google_auth_requests.AuthorizedSession(
-                    self.credentials,
+                    scoped_credentials,
                 )
                 self._authorized_session.verify = False
 
@@ -4393,9 +4590,11 @@ class PrivateEndpoint(Endpoint):
                 )
 
             if not self._authorized_session:
-                self.credentials._scopes = constants.base.DEFAULT_AUTHED_SCOPES
+                scoped_credentials = auth_credentials.with_scopes_if_required(
+                    self.credentials, scopes=constants.base.DEFAULT_AUTHED_SCOPES
+                )
                 self._authorized_session = google_auth_requests.AuthorizedSession(
-                    self.credentials,
+                    scoped_credentials,
                 )
                 self._authorized_session.verify = False
 
@@ -4498,9 +4697,11 @@ class PrivateEndpoint(Endpoint):
                 )
 
             if not self._authorized_session:
-                self.credentials._scopes = constants.base.DEFAULT_AUTHED_SCOPES
+                scoped_credentials = auth_credentials.with_scopes_if_required(
+                    self.credentials, scopes=constants.base.DEFAULT_AUTHED_SCOPES
+                )
                 self._authorized_session = google_auth_requests.AuthorizedSession(
-                    self.credentials,
+                    scoped_credentials,
                 )
                 self._authorized_session.verify = False
             if len(request_path) < 0 or request_path[0] != "/":
@@ -4704,7 +4905,10 @@ class PrivateEndpoint(Endpoint):
                 upon creation, the Model's display_name is used.
             machine_type (str):
                 Optional. The type of machine. Not specifying machine type will
-                result in model to be deployed with automatic resources.
+                result in model to be deployed with automatic resources when
+                supported, or the default `n1-standard-2` machine type on
+                `googleapis.com`. Required for dedicated-resource deployments
+                on custom universe domains.
             min_replica_count (int):
                 Optional. The minimum number of machine replicas this deployed
                 model will be always deployed on. If traffic against it increases,
@@ -4797,6 +5001,11 @@ class PrivateEndpoint(Endpoint):
                 set, the model deploy/mutate operation will succeed once
                 available_replica_count reaches required_replica_count, and the
                 rest of the replicas will be retried.
+
+        Raises:
+            ValueError: If `traffic_split` is set for a PSA-based
+                PrivateEndpoint, or if `machine_type` is omitted for a
+                dedicated-resource deployment on a custom universe domain.
         """
 
         if self.network:
@@ -5979,7 +6188,10 @@ class Model(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 provided if traffic_percentage is provided.
             machine_type (str):
                 Optional. The type of machine. Not specifying machine type will
-                result in model to be deployed with automatic resources.
+                result in model to be deployed with automatic resources when
+                supported, or the default `n1-standard-2` machine type on
+                `googleapis.com`. Required for dedicated-resource deployments
+                on custom universe domains.
             min_replica_count (int):
                 Optional. The minimum number of machine replicas this deployed
                 model will be always deployed on. If traffic against it increases,
@@ -6144,7 +6356,9 @@ class Model(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 Endpoint with the deployed model.
 
         Raises:
-            ValueError: If `traffic_split` is set for PrivateEndpoint.
+            ValueError: If `traffic_split` is set for PrivateEndpoint, or if
+                `machine_type` is omitted for a dedicated-resource deployment
+                on a custom universe domain.
         """
         network = network or initializer.global_config.network
 
@@ -6295,7 +6509,10 @@ class Model(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 provided if traffic_percentage is provided.
             machine_type (str):
                 Optional. The type of machine. Not specifying machine type will
-                result in model to be deployed with automatic resources.
+                result in model to be deployed with automatic resources when
+                supported, or the default `n1-standard-2` machine type on
+                `googleapis.com`. Required for dedicated-resource deployments
+                on custom universe domains.
             min_replica_count (int):
                 Optional. The minimum number of machine replicas this deployed
                 model will be always deployed on. If traffic against it increases,
@@ -6431,6 +6648,29 @@ class Model(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
         """
 
         if endpoint is None:
+            # Check the default machine type before creating an endpoint; otherwise
+            # the same check in `_deploy_call` would leave an empty endpoint behind.
+            if not machine_type and not deployment_resource_pool:
+                resource_types = self.supported_deployment_resources_types
+                deployment_types = gca_model_compat.Model.DeploymentResourcesType
+                if deployment_types.DEDICATED_RESOURCES in resource_types and (
+                    deployment_types.AUTOMATIC_RESOURCES not in resource_types
+                    or accelerator_type
+                    or accelerator_count
+                    or autoscaling_target_accelerator_duty_cycle
+                    or autoscaling_target_cpu_utilization
+                    or autoscaling_target_request_count_per_minute
+                    or autoscaling_target_dcgm_fi_dev_gpu_util
+                    or autoscaling_target_vllm_gpu_cache_usage_perc
+                    or autoscaling_target_vllm_num_requests_waiting
+                    or autoscaling_target_pubsub_num_undelivered_messages
+                    or autoscaling_pubsub_subscription_labels
+                ):
+                    _validate_default_machine_type(
+                        api_client=self.api_client,
+                        credentials=self.credentials,
+                    )
+
             display_name = self.display_name[:118] + "_endpoint"
 
             if not network and not private_service_connect_config:
