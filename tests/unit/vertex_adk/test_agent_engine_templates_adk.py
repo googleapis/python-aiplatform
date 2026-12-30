@@ -12,7 +12,9 @@
 # See the License for the specific language governing permissions and
 # limitations under the License.
 #
+import asyncio
 import base64
+import contextlib
 import importlib
 import json
 import os
@@ -5535,7 +5537,6 @@ class TestAdkTemplateOtelFlush:
         monkeypatch,
     ):
         """Verifies timeout unblocks callers and reuses one worker thread."""
-        import asyncio
         import threading
         import time
         import opentelemetry.sdk.trace
@@ -5640,7 +5641,6 @@ class TestAdkTemplateOtelFlush:
         monkeypatch,
     ):
         """Verifies a caller arriving mid-flush triggers a follow-up flush."""
-        import asyncio
         import threading
         import opentelemetry.sdk.trace
         import opentelemetry.trace
@@ -5715,7 +5715,6 @@ class TestAdkTemplateOtelFlush:
         monkeypatch,
     ):
         """Verifies a second provider does not break first provider dedup."""
-        import asyncio
         import threading
         import opentelemetry.sdk.trace
         import opentelemetry.trace
@@ -5828,7 +5827,6 @@ class TestAdkTemplateOtelFlush:
 
     def test_timeout_survives_closed_event_loop(self, monkeypatch):
         """Verifies background flush completion ignores closed caller loops."""
-        import asyncio
         import threading
         import opentelemetry.sdk.trace
         import opentelemetry.trace
@@ -5872,7 +5870,6 @@ class TestAdkTemplateOtelFlush:
 
     def test_in_flight_flush_cancel_unsubscribes_and_handles_closed_loop(self):
         """Verifies waiter cancellation never cancels the background flush."""
-        import asyncio
         import concurrent.futures
 
         fut = concurrent.futures.Future()
@@ -7246,7 +7243,6 @@ class TestAdkTemplateOtlpEndpointTeeing:
                 provider=logger_provider
             ),
         )
-        import contextlib
 
         observed_in_context = []
         orig_isolate = adk_template._isolated_managed_otlp_env
@@ -7317,3 +7313,589 @@ class TestAdkTemplateOtlpEndpointTeeing:
         finally:
             trace_provider.shutdown()
             log_provider.shutdown()
+
+
+@pytest.mark.usefixtures(
+    "default_instrumentor_builder_mock",
+    "get_project_id_mock",
+)
+class TestAdkAppStreamClosingAndShutdown:
+    """Tests in-task async generator closing and runner shutdown on AdkApp."""
+
+    @pytest.mark.asyncio
+    async def test_async_stream_query_closes_runner_generator_in_task(self):
+        """Verifies async_stream_query closes runner.run_async in-task."""
+        app = agent_engines.AdkApp(agent=_TEST_AGENT)
+        app.set_up()
+        closed_in_task = None
+
+        async def run_async(**kwargs):
+            nonlocal closed_in_task
+            del kwargs
+            try:
+                for idx in range(2):
+                    yield Event(
+                        author="agent",
+                        content={
+                            "parts": [{"text": f"chunk-{idx}"}],
+                            "role": "model",
+                        },
+                        id=f"evt-{idx}",
+                        invocation_id="inv-1",
+                    )
+            finally:
+                closed_in_task = asyncio.current_task()
+
+        app._tmpl_attrs["runner"] = mock.Mock(run_async=run_async)
+        received = []
+        stream = app.async_stream_query(
+            user_id=_TEST_USER_ID,
+            message="hello",
+        )
+        async with contextlib.aclosing(stream) as agen:
+            async for item in agen:
+                received.append(item)
+                break
+
+        assert len(received) == 1
+        assert closed_in_task is asyncio.current_task()
+
+    @pytest.mark.asyncio
+    async def test_streaming_agent_run_with_events_closes_generator_in_task(
+        self,
+    ):
+        """Verifies streaming_agent_run_with_events closes run_async in-task."""
+        app = agent_engines.AdkApp(agent=_TEST_AGENT)
+        app.set_up()
+        closed_in_task = None
+
+        async def run_async(**kwargs):
+            nonlocal closed_in_task
+            del kwargs
+            try:
+                for idx in range(2):
+                    yield Event(
+                        author="agent",
+                        content={
+                            "parts": [{"text": f"chunk-{idx}"}],
+                            "role": "model",
+                        },
+                        id=f"evt-{idx}",
+                        invocation_id="inv-1",
+                    )
+            finally:
+                closed_in_task = asyncio.current_task()
+
+        app._tmpl_attrs["in_memory_runner"] = mock.Mock(run_async=run_async)
+        request_json = json.dumps(
+            {
+                "user_id": _TEST_USER_ID,
+                "message": {
+                    "parts": [{"text": "hello"}],
+                    "role": "user",
+                },
+            }
+        )
+        received = []
+        stream = app.streaming_agent_run_with_events(request_json=request_json)
+        async with contextlib.aclosing(stream) as agen:
+            async for item in agen:
+                received.append(item)
+                break
+
+        assert len(received) == 1
+        assert closed_in_task is asyncio.current_task()
+
+    @pytest.mark.asyncio
+    async def test_close_closes_runners_and_handles_errors(self):
+        """Verifies AdkApp.close() closes runners and tolerates errors."""
+        app = agent_engines.AdkApp(agent=_TEST_AGENT)
+        # No-op before set_up() must not mutate _tmpl_attrs or break pickling.
+        before_keys = set(app._tmpl_attrs.keys())
+        await app.close()
+        assert set(app._tmpl_attrs.keys()) == before_keys
+        assert cloudpickle.dumps(app)
+
+        app.set_up()
+        async_runner = mock.Mock()
+        async_runner.close = mock.AsyncMock()
+        sync_runner = mock.Mock()
+        sync_runner.close = mock.Mock()
+        app._tmpl_attrs["runner"] = async_runner
+        app._tmpl_attrs["in_memory_runner"] = sync_runner
+
+        await app.close()
+        async_runner.close.assert_awaited_once()
+        sync_runner.close.assert_called_once()
+
+        # Deduplicates identical runner instances.
+        shared_runner = mock.Mock()
+        shared_runner.close = mock.AsyncMock()
+        app._tmpl_attrs["runner"] = shared_runner
+        app._tmpl_attrs["in_memory_runner"] = shared_runner
+        await app.close()
+        shared_runner.close.assert_awaited_once()
+
+        # Logs warning and still closes remaining runner on error.
+        failing_runner = mock.Mock()
+        close_error = RuntimeError("close boom")
+        failing_runner.close = mock.AsyncMock(side_effect=close_error)
+        second_runner = mock.Mock()
+        second_runner.close = mock.AsyncMock()
+        app._tmpl_attrs["runner"] = failing_runner
+        app._tmpl_attrs["in_memory_runner"] = second_runner
+        with mock.patch.object(adk_template, "_warn") as mock_warn:
+            await app.close()
+        failing_runner.close.assert_awaited_once()
+        second_runner.close.assert_awaited_once()
+        mock_warn.assert_called_once()
+        assert "RuntimeError" in mock_warn.call_args.args[0]
+        assert "close boom" not in mock_warn.call_args.args[0]
+
+        # Ignores runners without a close method without warning.
+        app._tmpl_attrs["runner"] = object()
+        app._tmpl_attrs["in_memory_runner"] = None
+        with mock.patch.object(adk_template, "_warn") as mock_warn_no_close:
+            await app.close()
+        mock_warn_no_close.assert_not_called()
+
+        shared_cancel_runner = mock.Mock(
+            agent=None,
+            close=mock.AsyncMock(side_effect=asyncio.CancelledError()),
+        )
+        app._tmpl_attrs["runner"] = shared_cancel_runner
+        app._tmpl_attrs["in_memory_runner"] = shared_cancel_runner
+        with pytest.raises(asyncio.CancelledError):
+            await app.close()
+        shared_cancel_runner.close.assert_awaited_once()
+
+        app.set_up()
+        await app.close()
+        assert app._tmpl_attrs.get("_closed_runners")
+        app.set_up()
+        assert "_closed_runners" not in app._tmpl_attrs
+        assert "_flushed_session_services" not in app._tmpl_attrs
+
+    @pytest.mark.asyncio
+    async def test_close_avoids_double_closing_shared_plugins_and_handles_cancel(
+        self,
+    ):
+        """Verifies set_up() closes shared plugins once and keeps cancel."""
+        close_calls = []
+
+        class _TrackingPlugin(BasePlugin):
+            """Plugin that records close invocations."""
+
+            async def close(self) -> None:
+                close_calls.append("plugin")
+
+        app = agent_engines.AdkApp(
+            agent=_TEST_AGENT,
+            plugins=[_TrackingPlugin(name="tracker")],
+        )
+        app.set_up()
+        await app.close()
+        assert close_calls == ["plugin"]
+
+        # CancelledError on first runner still closes second distinct runner.
+        cancelling_runner = mock.Mock()
+        cancelling_runner.close = mock.AsyncMock(
+            side_effect=asyncio.CancelledError(),
+        )
+        other_runner = mock.Mock()
+        other_runner.close = mock.AsyncMock()
+        app._tmpl_attrs["runner"] = cancelling_runner
+        app._tmpl_attrs["in_memory_runner"] = other_runner
+        with pytest.raises(asyncio.CancelledError):
+            await app.close()
+        other_runner.close.assert_awaited_once()
+
+    @pytest.mark.asyncio
+    async def test_aclosing_handles_custom_iterable_and_sync_aclose(self):
+        """Verifies _aclosing closes __aiter__ generators and sync aclose()."""
+        closed_in_task = None
+
+        class _CustomIterable:
+            """AsyncIterable whose __aiter__ returns an async generator."""
+
+            async def __aiter__(self):
+                nonlocal closed_in_task
+                try:
+                    yield 1
+                    yield 2
+                finally:
+                    closed_in_task = asyncio.current_task()
+
+        seen = []
+        async with adk_template._aclosing(_CustomIterable()) as agen:
+            async for value in agen:
+                seen.append(value)
+                break
+        assert seen == [1]
+        assert closed_in_task is asyncio.current_task()
+
+        sync_closed = []
+
+        class _SyncCloseIter:
+            """Async iterator exposing a synchronous aclose()."""
+
+            def __init__(self):
+                self._done = False
+
+            def __aiter__(self):
+                return self
+
+            async def __anext__(self):
+                if self._done:
+                    raise StopAsyncIteration
+                self._done = True
+                return "ok"
+
+            def aclose(self):
+                sync_closed.append(True)
+
+        items = []
+        async with adk_template._aclosing(_SyncCloseIter()) as agen:
+            async for value in agen:
+                items.append(value)
+        assert items == ["ok"]
+        assert sync_closed == [True]
+
+        # Prefers outer wrapper aclose() over inner __aiter__ generator aclose().
+        wrapper_closed = []
+        inner_closed = []
+
+        class _WrapperWithAclose:
+            """AsyncIterable wrapper defining its own aclose()."""
+
+            async def __aiter__(self):
+                try:
+                    yield "a"
+                    yield "b"
+                finally:
+                    inner_closed.append(True)
+
+            async def aclose(self):
+                wrapper_closed.append(asyncio.current_task())
+
+        wrapped = []
+        async with adk_template._aclosing(_WrapperWithAclose()) as agen:
+            async for value in agen:
+                wrapped.append(value)
+                break
+        assert wrapped == ["a"]
+        assert wrapper_closed == [asyncio.current_task()]
+        assert not inner_closed
+
+        aiter_err_closed = []
+
+        class _FailingAiterWithAclose:
+            """AsyncIterable whose __aiter__ raises before yielding."""
+
+            def __aiter__(self):
+                raise RuntimeError("aiter boom")
+
+            async def aclose(self):
+                aiter_err_closed.append(asyncio.current_task())
+
+        with pytest.raises(RuntimeError, match="aiter boom"):
+            async with adk_template._aclosing(_FailingAiterWithAclose()):
+                pass
+        assert aiter_err_closed == [asyncio.current_task()]
+
+    @pytest.mark.asyncio
+    async def test_close_session_flush_idempotency_concurrency_and_first_cancel(
+        self,
+    ):
+        """Verifies flush(), idempotency, concurrency, and first cancel."""
+        shared_agent = object()
+        shared_plugin = object()
+        plugin_mgr = mock.Mock(plugins=[shared_plugin])
+
+        primary_session = mock.Mock(flush=mock.AsyncMock())
+        distinct_session = mock.Mock(flush=mock.AsyncMock())
+        runner_one = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=primary_session,
+            close=mock.AsyncMock(),
+        )
+        runner_two = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=distinct_session,
+            close=mock.AsyncMock(),
+        )
+
+        app = agent_engines.AdkApp(agent=_TEST_AGENT)
+        app._tmpl_attrs["runner"] = runner_one
+        app._tmpl_attrs["in_memory_runner"] = runner_two
+
+        await app.close()
+        runner_one.close.assert_awaited_once()
+        runner_two.close.assert_not_awaited()
+        distinct_session.flush.assert_awaited_once()
+        primary_session.flush.assert_not_awaited()
+
+        await app.close()
+        await asyncio.gather(app.close(), app.close())
+        runner_one.close.assert_awaited_once()
+        distinct_session.flush.assert_awaited_once()
+
+        fresh_close_started = asyncio.Event()
+        release_fresh_close = asyncio.Event()
+        fresh_calls = []
+
+        async def slow_close():
+            fresh_calls.append("close")
+            fresh_close_started.set()
+            await release_fresh_close.wait()
+
+        fresh_runner = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=primary_session,
+            close=mock.AsyncMock(side_effect=slow_close),
+        )
+        shared_session_runner = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=primary_session,
+            close=mock.AsyncMock(),
+        )
+        app._tmpl_attrs["runner"] = fresh_runner
+        app._tmpl_attrs["in_memory_runner"] = shared_session_runner
+
+        first_task = asyncio.create_task(app.close())
+        await fresh_close_started.wait()
+        second_task = asyncio.create_task(app.close())
+        await asyncio.sleep(0)
+        release_fresh_close.set()
+        await asyncio.gather(first_task, second_task)
+        assert fresh_calls == ["close"]
+        primary_session.flush.assert_not_awaited()
+
+        flush_err = RuntimeError("flush boom")
+        bad_flush_session = mock.Mock(
+            flush=mock.AsyncMock(side_effect=flush_err),
+        )
+        r_ok = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=mock.Mock(flush=mock.AsyncMock()),
+            close=mock.AsyncMock(),
+        )
+        r_bad_flush = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=bad_flush_session,
+            close=mock.AsyncMock(),
+        )
+        app._tmpl_attrs["runner"] = r_ok
+        app._tmpl_attrs["in_memory_runner"] = r_bad_flush
+        with mock.patch.object(adk_template, "_warn") as mock_warn:
+            await app.close()
+        bad_flush_session.flush.assert_awaited_once()
+        mock_warn.assert_called_once()
+        assert "RuntimeError" in mock_warn.call_args.args[0]
+        assert "flush boom" not in mock_warn.call_args.args[0]
+
+        fallback_session = mock.Mock(flush=mock.AsyncMock())
+        r_fail_close = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=fallback_session,
+            close=mock.AsyncMock(side_effect=RuntimeError("secret token")),
+        )
+        r_shared_session = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=fallback_session,
+            close=mock.AsyncMock(),
+        )
+        app._tmpl_attrs["runner"] = r_fail_close
+        app._tmpl_attrs["in_memory_runner"] = r_shared_session
+        with mock.patch.object(adk_template, "_warn") as mock_warn_fail:
+            await app.close()
+        fallback_session.flush.assert_awaited_once()
+        mock_warn_fail.assert_called_once()
+        assert "secret token" not in mock_warn_fail.call_args.args[0]
+
+        r_first = mock.Mock(
+            agent=object(),
+            plugin_manager=mock.Mock(plugins=[]),
+            session_service=None,
+            close=mock.AsyncMock(),
+        )
+        r_interrupt = mock.Mock(
+            agent=object(),
+            plugin_manager=mock.Mock(plugins=[]),
+            session_service=None,
+            close=mock.AsyncMock(side_effect=KeyboardInterrupt()),
+        )
+        app._tmpl_attrs["runner"] = r_first
+        app._tmpl_attrs["in_memory_runner"] = r_interrupt
+        with pytest.raises(KeyboardInterrupt):
+            await app.close()
+        r_first.close.assert_awaited_once()
+        r_interrupt.close.side_effect = None
+        await app.close()
+        r_first.close.assert_awaited_once()
+        assert r_interrupt.close.await_count == 2
+
+        first_cancel = asyncio.CancelledError("first-cancel")
+        second_cancel = asyncio.CancelledError("second-cancel")
+        cancel_flush_session = mock.Mock(
+            flush=mock.AsyncMock(side_effect=second_cancel),
+        )
+        r_cancel = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=mock.Mock(flush=mock.AsyncMock()),
+            close=mock.AsyncMock(side_effect=first_cancel),
+        )
+        r_cancel_flush = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=cancel_flush_session,
+            close=mock.AsyncMock(),
+        )
+        app._tmpl_attrs["runner"] = r_cancel
+        app._tmpl_attrs["in_memory_runner"] = r_cancel_flush
+        with pytest.raises(asyncio.CancelledError) as exc_info:
+            await app.close()
+        assert exc_info.value is first_cancel
+        cancel_flush_session.flush.assert_awaited_once()
+
+        retry_runner_one = mock.Mock(
+            agent=object(),
+            plugin_manager=mock.Mock(plugins=[]),
+            session_service=None,
+            close=mock.AsyncMock(side_effect=[asyncio.CancelledError(), None]),
+        )
+        retry_runner_two = mock.Mock(
+            agent=object(),
+            plugin_manager=mock.Mock(plugins=[]),
+            session_service=None,
+            close=mock.AsyncMock(),
+        )
+        app._tmpl_attrs["runner"] = retry_runner_one
+        app._tmpl_attrs["in_memory_runner"] = retry_runner_two
+        with pytest.raises(asyncio.CancelledError):
+            await app.close()
+        assert retry_runner_one.close.await_count == 1
+        assert retry_runner_two.close.await_count == 1
+        await app.close()
+        await app.close()
+        assert retry_runner_one.close.await_count == 2
+        assert retry_runner_two.close.await_count == 1
+
+        retry_flush_session = mock.Mock(
+            flush=mock.AsyncMock(side_effect=[asyncio.CancelledError(), None]),
+        )
+        retry_primary = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=mock.Mock(flush=mock.AsyncMock()),
+            close=mock.AsyncMock(),
+        )
+        retry_shared = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=retry_flush_session,
+            close=mock.AsyncMock(),
+        )
+        app._tmpl_attrs["runner"] = retry_primary
+        app._tmpl_attrs["in_memory_runner"] = retry_shared
+        with pytest.raises(asyncio.CancelledError):
+            await app.close()
+        assert retry_primary.close.await_count == 1
+        assert retry_shared.close.await_count == 0
+        assert retry_flush_session.flush.await_count == 1
+        await app.close()
+        await app.close()
+        assert retry_primary.close.await_count == 1
+        assert retry_shared.close.await_count == 0
+        assert retry_flush_session.flush.await_count == 2
+
+        old_in_mem = mock.Mock(
+            agent=object(),
+            plugin_manager=mock.Mock(plugins=[]),
+            session_service=None,
+            close=mock.AsyncMock(),
+        )
+        new_in_mem = mock.Mock(
+            agent=object(),
+            plugin_manager=mock.Mock(plugins=[]),
+            session_service=None,
+            close=mock.AsyncMock(),
+        )
+
+        async def replace_mid_close():
+            app._tmpl_attrs["in_memory_runner"] = new_in_mem
+
+        mid_close_runner = mock.Mock(
+            agent=object(),
+            plugin_manager=mock.Mock(plugins=[]),
+            session_service=None,
+            close=mock.AsyncMock(side_effect=replace_mid_close),
+        )
+        app._tmpl_attrs["runner"] = mid_close_runner
+        app._tmpl_attrs["in_memory_runner"] = old_in_mem
+        await app.close()
+        mid_close_runner.close.assert_awaited_once()
+        old_in_mem.close.assert_awaited_once()
+        new_in_mem.close.assert_not_awaited()
+        await app.close()
+        await app.close()
+        mid_close_runner.close.assert_awaited_once()
+        new_in_mem.close.assert_awaited_once()
+
+        err_retry_session = mock.Mock(
+            flush=mock.AsyncMock(side_effect=[asyncio.CancelledError(), None]),
+        )
+        err_retry_primary = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=err_retry_session,
+            close=mock.AsyncMock(side_effect=RuntimeError("close boom")),
+        )
+        err_retry_shared = mock.Mock(
+            agent=shared_agent,
+            plugin_manager=plugin_mgr,
+            session_service=err_retry_session,
+            close=mock.AsyncMock(),
+        )
+        app._tmpl_attrs["runner"] = err_retry_primary
+        app._tmpl_attrs["in_memory_runner"] = err_retry_shared
+        with mock.patch.object(adk_template, "_warn") as mock_warn_retry:
+            with pytest.raises(asyncio.CancelledError):
+                await app.close()
+        mock_warn_retry.assert_called_once()
+        assert err_retry_primary.close.await_count == 1
+        assert err_retry_shared.close.await_count == 0
+        assert err_retry_session.flush.await_count == 1
+        await app.close()
+        await app.close()
+        assert err_retry_primary.close.await_count == 1
+        assert err_retry_shared.close.await_count == 0
+        assert err_retry_session.flush.await_count == 2
+
+        # Disjoint runners (distinct agents) are both closed.
+        disjoint_one = mock.Mock(
+            agent=object(),
+            plugin_manager=mock.Mock(plugins=[]),
+            session_service=None,
+            close=mock.AsyncMock(),
+        )
+        disjoint_two = mock.Mock(
+            agent=object(),
+            plugin_manager=mock.Mock(plugins=[]),
+            session_service=None,
+            close=mock.AsyncMock(),
+        )
+        app._tmpl_attrs["runner"] = disjoint_one
+        app._tmpl_attrs["in_memory_runner"] = disjoint_two
+        await app.close()
+        disjoint_one.close.assert_awaited_once()
+        disjoint_two.close.assert_awaited_once()

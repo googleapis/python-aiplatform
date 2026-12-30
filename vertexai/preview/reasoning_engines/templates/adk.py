@@ -40,12 +40,11 @@ import posixpath
 import re
 import threading
 import time
+import weakref
 import enum
 import urllib.parse
-import weakref
 from google.auth.transport import mtls
 from google.auth.transport import requests as requests_auth
-
 
 if TYPE_CHECKING:
     try:
@@ -193,19 +192,72 @@ _WARNED_INVALID_ENV_VALUES: set[tuple[str, str]] = set()
 _FLUSH_TIMEOUT_WARN_LOCK = threading.Lock()
 _LAST_FLUSH_TIMEOUT_WARN_TIME = float("-inf")
 _MAX_FLUSH_TIMEOUT_SECONDS = 3600.0
+_CLOSE_LOCKS_GUARD = threading.Lock()
 
 
 def _reset_module_locks_after_fork() -> None:
     """Reinitializes module-level locks in child processes after fork."""
     # pylint: disable=global-statement
-    global _OTLP_ENV_LOCK, _WARNED_INVALID_ENV_LOCK, _FLUSH_TIMEOUT_WARN_LOCK
+    global _OTLP_ENV_LOCK, _WARNED_INVALID_ENV_LOCK
+    global _FLUSH_TIMEOUT_WARN_LOCK, _CLOSE_LOCKS_GUARD
     _OTLP_ENV_LOCK = threading.Lock()
     _WARNED_INVALID_ENV_LOCK = threading.Lock()
     _FLUSH_TIMEOUT_WARN_LOCK = threading.Lock()
+    _CLOSE_LOCKS_GUARD = threading.Lock()
 
 
 if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_reset_module_locks_after_fork)
+
+
+@contextlib.asynccontextmanager
+async def _aclosing(async_iterable: Any):
+    """Closes an async iterable/iterator deterministically in-task on exit."""
+    iterator = None
+    try:
+        iterator = aiter(async_iterable)
+        yield iterator
+    finally:
+        aclose = getattr(async_iterable, "aclose", None)
+        if (
+            not callable(aclose)
+            and iterator is not None
+            and iterator is not async_iterable
+        ):
+            aclose = getattr(iterator, "aclose", None)
+        if callable(aclose):
+            result = aclose()
+            if inspect.isawaitable(result):
+                await result
+
+
+def _runner_plugins(runner: Any) -> Tuple[Any, ...]:
+    """Returns the tuple of plugin instances registered on `runner`."""
+    plugin_manager = getattr(runner, "plugin_manager", None)
+    plugins = getattr(plugin_manager, "plugins", None)
+    if isinstance(plugins, Sequence) and not isinstance(plugins, (str, bytes)):
+        return tuple(plugins)
+    return ()
+
+
+def _shares_closed_resources(
+    runner: Any,
+    closed_runners: Sequence[Any],
+) -> bool:
+    """Returns True if `runner` shares agent and plugins with a closed one."""
+    agent = getattr(runner, "agent", None)
+    if agent is None:
+        return False
+    plugins = _runner_plugins(runner)
+    for closed in closed_runners:
+        if getattr(closed, "agent", None) is not agent:
+            continue
+        closed_plugins = _runner_plugins(closed)
+        if len(plugins) == len(closed_plugins) and all(
+            p1 is p2 for p1, p2 in zip(plugins, closed_plugins)
+        ):
+            return True
+    return False
 
 
 class _MtlsEndpoint(enum.Enum):
@@ -2809,6 +2861,169 @@ class AdkApp:
             credential_service=self._tmpl_attrs.get("credential_service"),
             app_name=self._tmpl_attrs.get("app_name"),
         )
+        with _CLOSE_LOCKS_GUARD:
+            self._tmpl_attrs.pop("_closed_runners", None)
+            self._tmpl_attrs.pop("_flushed_session_services", None)
+
+    async def close(self) -> None:
+        """Closes the underlying ADK runners and releases their resources.
+
+        Closes toolsets and plugins managed by the app's ADK runners and
+        flushes buffered writes on their session services. Because
+        `session_service_builder` may return a caller-owned shared singleton,
+        this method flushes rather than closes session services; callers that
+        own a closeable session service (such as `DatabaseSessionService`)
+        should close it separately.
+
+        Repeated or concurrent `close()` calls on the owning event loop are
+        serialized and idempotent for already-closed runner instances; calling
+        `set_up()` again initializes fresh runners that will be closed on a
+        subsequent `close()`. An initialized `AdkApp` should be closed on the
+        same event loop that owns its runners.
+
+        Raises:
+            asyncio.CancelledError: If closing is cancelled after attempting
+                cleanup of remaining runners and session services.
+        """
+        tmpl_attrs = getattr(self, "_tmpl_attrs", None)
+        if not isinstance(tmpl_attrs, dict):
+            return
+        if (
+            tmpl_attrs.get("runner") is None
+            and tmpl_attrs.get("in_memory_runner") is None
+            and not tmpl_attrs.get("_closed_runners")
+            and not tmpl_attrs.get("_flushed_session_services")
+        ):
+            return
+        loop = asyncio.get_running_loop()
+        with _CLOSE_LOCKS_GUARD:
+            close_locks = tmpl_attrs.get("_close_locks")
+            if close_locks is None:
+                close_locks = weakref.WeakKeyDictionary()
+                tmpl_attrs["_close_locks"] = close_locks
+            lock = close_locks.get(loop)
+            if lock is None:
+                lock = asyncio.Lock()
+                close_locks[loop] = lock
+
+        async with lock:
+            with _CLOSE_LOCKS_GUARD:
+                existing_closed = tmpl_attrs.get("_closed_runners")
+                if isinstance(existing_closed, dict):
+                    previously_closed = dict(existing_closed)
+                else:
+                    previously_closed = {}
+                existing_flushed = tmpl_attrs.get("_flushed_session_services")
+                if isinstance(existing_flushed, dict):
+                    previously_flushed = dict(existing_flushed)
+                else:
+                    previously_flushed = {}
+            seen_ids = set()
+            attempted_runners = []
+            cancelled_error = None
+            active_entries = []
+            for key in ("runner", "in_memory_runner"):
+                runner = tmpl_attrs.get(key)
+                if runner is not None:
+                    active_entries.append((key, runner))
+            try:
+                for key, runner in active_entries:
+                    if id(runner) in seen_ids:
+                        continue
+                    seen_ids.add(id(runner))
+                    if previously_closed.get(id(runner)) is runner:
+                        attempted_runners.append(runner)
+                        continue
+                    if _shares_closed_resources(runner, attempted_runners):
+                        session_service = getattr(runner, "session_service", None)
+                        flush_fn = getattr(session_service, "flush", None)
+                        flush_interrupted = False
+                        if (
+                            session_service is not None
+                            and previously_flushed.get(id(session_service))
+                            is not session_service
+                            and callable(flush_fn)
+                        ):
+                            try:
+                                result = flush_fn()
+                                if inspect.isawaitable(result):
+                                    await result
+                            except asyncio.CancelledError as e:
+                                flush_interrupted = True
+                                if cancelled_error is None:
+                                    cancelled_error = e
+                            # pylint: disable-next=broad-exception-caught
+                            except Exception as e:
+                                _warn(
+                                    f"Failed to flush ADK {key} session_service:"
+                                    f" {type(e).__name__}"
+                                )
+                            else:
+                                previously_flushed[id(session_service)] = (
+                                    session_service
+                                )
+                        if not flush_interrupted:
+                            previously_closed[id(runner)] = runner
+                        attempted_runners.append(runner)
+                        continue
+                    close_fn = getattr(runner, "close", None)
+                    if not callable(close_fn):
+                        continue
+                    close_interrupted = False
+                    try:
+                        result = close_fn()
+                        if inspect.isawaitable(result):
+                            await result
+                    except asyncio.CancelledError as e:
+                        close_interrupted = True
+                        if cancelled_error is None:
+                            cancelled_error = e
+                    except Exception as e:  # pylint: disable=broad-exception-caught
+                        _warn(f"Failed to close ADK {key}: {type(e).__name__}")
+                    else:
+                        session_service = getattr(runner, "session_service", None)
+                        if session_service is not None:
+                            previously_flushed[id(session_service)] = session_service
+                    finally:
+                        attempted_runners.append(runner)
+                    if not close_interrupted:
+                        previously_closed[id(runner)] = runner
+            finally:
+                with _CLOSE_LOCKS_GUARD:
+                    latest_closed = tmpl_attrs.get("_closed_runners")
+                    if isinstance(latest_closed, dict):
+                        merged_closed = dict(latest_closed)
+                    else:
+                        merged_closed = {}
+                    merged_closed.update(previously_closed)
+                    latest_flushed = tmpl_attrs.get("_flushed_session_services")
+                    if isinstance(latest_flushed, dict):
+                        merged_flushed = dict(latest_flushed)
+                    else:
+                        merged_flushed = {}
+                    merged_flushed.update(previously_flushed)
+                    current_runners = [
+                        r
+                        for r in (
+                            tmpl_attrs.get("runner"),
+                            tmpl_attrs.get("in_memory_runner"),
+                        )
+                        if r is not None
+                    ]
+                    active_closed = {
+                        id(r): r
+                        for r in current_runners
+                        if merged_closed.get(id(r)) is r
+                    }
+                    tmpl_attrs["_closed_runners"] = active_closed
+                    active_flushed = {}
+                    for r in active_closed.values():
+                        svc = getattr(r, "session_service", None)
+                        if svc is not None and merged_flushed.get(id(svc)) is svc:
+                            active_flushed[id(svc)] = svc
+                    tmpl_attrs["_flushed_session_services"] = active_flushed
+            if cancelled_error is not None:
+                raise cancelled_error
 
     def stream_query(
         self,
@@ -2889,6 +3104,11 @@ class AdkApp:
     ) -> AsyncIterable[Dict[str, Any]]:
         """Streams responses asynchronously from the ADK application.
 
+        Callers that stop iterating early (for example via `break` or an early
+        return) should wrap the returned async generator in
+        `contextlib.aclosing(...)` so the underlying ADK runner stream closes
+        deterministically in the same asyncio task.
+
         Args:
             message (Union[str, Dict[str, Any]]):
                 Required. The message to stream responses for. Either a text
@@ -2954,9 +3174,10 @@ class AdkApp:
             )
 
         try:
-            async for event in events_async:
-                # Yield the event data as a dictionary
-                yield _utils.dump_event_for_json(event)
+            async with _aclosing(events_async) as agen:
+                async for event in agen:
+                    # Yield the event data as a dictionary
+                    yield _utils.dump_event_for_json(event)
         finally:
             # Avoid telemetry data loss having to do with CPU throttling on instance turndown
             _ = await _force_flush_otel(
@@ -3137,6 +3358,10 @@ class AdkApp:
     ) -> AsyncIterable[Any]:
         """Bidi streaming query the ADK application.
 
+        Callers that stop iterating early should wrap the returned async
+        generator in `contextlib.aclosing(...)` so the underlying ADK live
+        runner stream closes deterministically in the same asyncio task.
+
         Args:
             request_queue:
                 The queue of requests to stream responses for, with the type of
@@ -3202,14 +3427,16 @@ class AdkApp:
                     session_id=session_id,
                     live_request_queue=live_request_queue,
                 )
-            async for event in events_async:
-                yield _utils.dump_event_for_json(event)
+            async with _aclosing(events_async) as agen:
+                async for event in agen:
+                    yield _utils.dump_event_for_json(event)
 
         requests_task = asyncio.create_task(_forward_requests())
 
         try:
-            async for event in _forward_events():
-                yield event
+            async with _aclosing(_forward_events()) as events:
+                async for event in events:
+                    yield event
         finally:
             requests_task.cancel()
             try:
