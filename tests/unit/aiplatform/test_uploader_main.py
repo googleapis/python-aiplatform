@@ -129,3 +129,55 @@ class TestUploaderMain:
             )
             == _TEST_PASSED_IN_EXPERIMENT_DISPLAY_NAME
         )
+
+    def test_custom_job_not_found_returns_none(self, get_custom_job_mock_not_found):
+        aiplatform.init(project=_TEST_PROJECT)
+        assert (
+            uploader_main.get_experiment_display_name_with_override(
+                _TEST_CUSTOM_JOB_ID,
+                None,
+                _TEST_PROJECT,
+                _TEST_LOCATION,
+            )
+            is None
+        )
+        get_custom_job_mock_not_found.assert_called_once()
+
+    @patch("google.api_core.retry.retry_unary.time.sleep")
+    def test_custom_job_retries_transient_errors(self, mock_sleep):
+        aiplatform.init(project=_TEST_PROJECT)
+        with patch.object(
+            job_service_client.JobServiceClient, "get_custom_job"
+        ) as get_custom_job_mock:
+            get_custom_job_mock.side_effect = [
+                exceptions.ResourceExhausted("429"),
+                exceptions.ServiceUnavailable("503"),
+                _get_custom_job_proto(
+                    name=_TEST_CUSTOM_JOB_NAME,
+                    state=gca_job_state_compat.JobState.JOB_STATE_SUCCEEDED,
+                ),
+            ]
+            assert (
+                uploader_main.get_experiment_display_name_with_override(
+                    _TEST_CUSTOM_JOB_ID, None, _TEST_PROJECT, _TEST_LOCATION
+                )
+                == _TEST_CUSTOM_JOBS_DISPLAY_NAME
+            )
+            assert get_custom_job_mock.call_count == 3
+            assert mock_sleep.call_count == 2
+
+    def test_custom_job_transient_retry_exhausted_falls_back(self):
+        aiplatform.init(project=_TEST_PROJECT)
+        with patch.object(
+            uploader_main.uploader_utils,
+            "call_with_retry",
+            side_effect=exceptions.RetryError(
+                "Deadline exceeded", exceptions.ResourceExhausted("429")
+            ),
+        ):
+            assert (
+                uploader_main.get_experiment_display_name_with_override(
+                    _TEST_CUSTOM_JOB_ID, None, _TEST_PROJECT, _TEST_LOCATION
+                )
+                is None
+            )

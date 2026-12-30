@@ -73,6 +73,12 @@ DEFAULT_MAX_TENSOR_POINT_SIZE = 16 * (2**10)  # 16KiB
 
 DEFAULT_MAX_BLOB_SIZE = 10 * (2**30)  # 10GiB
 
+# Retry configuration for transient API errors (exponential backoff with jitter).
+DEFAULT_RETRY_INITIAL_DELAY_SECS = 1.0
+DEFAULT_RETRY_MAXIMUM_DELAY_SECS = 60.0
+DEFAULT_RETRY_MULTIPLIER = 2.0
+DEFAULT_RETRY_TIMEOUT_SECS = 120.0
+
 
 @dataclasses.dataclass
 class UploadLimits:

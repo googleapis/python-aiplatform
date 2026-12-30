@@ -30,6 +30,7 @@ from unittest.mock import patch
 from absl.testing import parameterized
 
 from google.api_core import datetime_helpers
+from google.api_core import exceptions
 from google.cloud import storage
 from google.cloud.aiplatform.compat.services import (
     tensorboard_service_client,
@@ -206,6 +207,7 @@ def _create_mock_client():
     mock_client.create_tensorboard_time_series.side_effect = (
         create_tensorboard_time_series
     )
+    mock_client.list_tensorboard_time_series.return_value = []
     mock_client.parse_tensorboard_path.side_effect = parse_tensorboard_path_response
     return mock_client
 
@@ -1050,6 +1052,278 @@ class TensorboardUploaderTest(tf.test.TestCase, parameterized.TestCase):
         uploader._upload_once()
         mock_client.write_tensorboard_experiment_data.assert_called_once()
         experiment_tracker_mock.set_experiment.assert_called_once()
+
+    @patch("google.api_core.retry.retry_unary.time.sleep")
+    @patch.object(
+        uploader_utils.OnePlatformResourceManager,
+        "get_run_resource_name",
+        autospec=True,
+    )
+    @patch.object(metadata, "_experiment_tracker", autospec=True)
+    @patch.object(experiment_resources, "Experiment", autospec=True)
+    def test_upload_retries_transient_google_api_errors(
+        self,
+        experiment_resources_mock,
+        experiment_tracker_mock,
+        run_resource_mock,
+        mock_sleep,
+    ):
+        experiment_resources_mock.get.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_experiment.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_tensorboard.return_value = (
+            _TEST_TENSORBOARD_RESOURCE_NAME
+        )
+        logdir = self.get_temp_dir()
+        with FileWriter(logdir) as writer:
+            writer.add_test_summary("foo")
+        mock_client = _create_mock_client()
+        uploader = _create_uploader(mock_client, logdir)
+        uploader.create_experiment()
+        run_resource_mock.return_value = _TEST_ONE_PLATFORM_RUN_NAME
+        mock_client.write_tensorboard_experiment_data.side_effect = [
+            exceptions.ResourceExhausted("429"),
+            exceptions.ServiceUnavailable("503"),
+            exceptions.InternalServerError("500"),
+            exceptions.DeadlineExceeded("504"),
+            None,
+        ]
+        uploader._upload_once()
+        self.assertEqual(5, mock_client.write_tensorboard_experiment_data.call_count)
+        self.assertEqual(4, mock_sleep.call_count)
+
+    @patch.object(
+        uploader_utils.OnePlatformResourceManager,
+        "get_run_resource_name",
+        autospec=True,
+    )
+    @patch.object(metadata, "_experiment_tracker", autospec=True)
+    @patch.object(experiment_resources, "Experiment", autospec=True)
+    def test_upload_propagates_permanent_google_api_call_error(
+        self, experiment_resources_mock, experiment_tracker_mock, run_resource_mock
+    ):
+        experiment_resources_mock.get.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_experiment.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_tensorboard.return_value = (
+            _TEST_TENSORBOARD_RESOURCE_NAME
+        )
+        logdir = self.get_temp_dir()
+        with FileWriter(logdir) as writer:
+            writer.add_test_summary("foo")
+        mock_client = _create_mock_client()
+        uploader = _create_uploader(mock_client, logdir)
+        uploader.create_experiment()
+        run_resource_mock.return_value = _TEST_ONE_PLATFORM_RUN_NAME
+        mock_client.write_tensorboard_experiment_data.side_effect = (
+            exceptions.PermissionDenied("iam revoked")
+        )
+        with self.assertRaises(exceptions.PermissionDenied):
+            uploader._upload_once()
+        mock_client.write_tensorboard_experiment_data.assert_called_once()
+
+    @patch("google.api_core.retry.retry_unary.time.sleep")
+    @patch.object(
+        uploader_utils.OnePlatformResourceManager,
+        "get_run_resource_name",
+        autospec=True,
+    )
+    @patch.object(metadata, "_experiment_tracker", autospec=True)
+    @patch.object(experiment_resources, "Experiment", autospec=True)
+    def test_upload_continuous_mode_retries_without_deadline_until_stopped(
+        self,
+        experiment_resources_mock,
+        experiment_tracker_mock,
+        run_resource_mock,
+        mock_sleep,
+    ):
+        experiment_resources_mock.get.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_experiment.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_tensorboard.return_value = (
+            _TEST_TENSORBOARD_RESOURCE_NAME
+        )
+        logdir = self.get_temp_dir()
+        with FileWriter(logdir) as writer:
+            writer.add_test_summary("foo")
+        mock_client = _create_mock_client()
+        uploader = _create_uploader(mock_client, logdir, one_shot=False)
+        uploader.create_experiment()
+        run_resource_mock.return_value = _TEST_ONE_PLATFORM_RUN_NAME
+
+        scalar_sender = uploader._request_sender._scalar_request_sender
+        self.assertIsNone(scalar_sender._retry_policy.timeout)
+
+        attempts = [0]
+
+        def fail_then_stop(**kwargs):
+            del kwargs
+            attempts[0] += 1
+            if attempts[0] >= 3:
+                uploader._continue_uploading = False
+            raise exceptions.ResourceExhausted("429")
+
+        mock_client.write_tensorboard_experiment_data.side_effect = fail_then_stop
+        with self.assertRaises(exceptions.ResourceExhausted):
+            uploader._upload_once()
+        self.assertEqual(3, mock_client.write_tensorboard_experiment_data.call_count)
+        self.assertEqual(2, mock_sleep.call_count)
+
+    @patch.object(uploader_lib.time, "sleep")
+    @patch.object(metadata, "_experiment_tracker", autospec=True)
+    @patch.object(experiment_resources, "Experiment", autospec=True)
+    def test_start_uploading_survives_transient_cycle_errors(
+        self, experiment_resources_mock, experiment_tracker_mock, mock_sleep
+    ):
+        experiment_resources_mock.get.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_experiment.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_tensorboard.return_value = (
+            _TEST_TENSORBOARD_RESOURCE_NAME
+        )
+        logdir = self.get_temp_dir()
+        mock_client = _create_mock_client()
+        uploader = _create_uploader(mock_client, logdir, one_shot=False)
+        uploader.create_experiment()
+
+        with mock.patch.object(
+            uploader,
+            "_upload_once",
+            side_effect=[
+                exceptions.RetryError(
+                    "Deadline exceeded", exceptions.ResourceExhausted("429")
+                ),
+                exceptions.ServiceUnavailable("503"),
+                None,
+                AbortUploadError(),
+            ],
+        ) as mock_upload_once:
+            with self.assertRaises(AbortUploadError):
+                uploader.start_uploading()
+
+        self.assertEqual(4, mock_upload_once.call_count)
+        self.assertEqual(2, mock_sleep.call_count)
+
+    @patch.object(uploader_lib.time, "sleep")
+    @patch.object(metadata, "_experiment_tracker", autospec=True)
+    @patch.object(experiment_resources, "Experiment", autospec=True)
+    def test_start_uploading_exits_without_sleeping_when_stopped(
+        self, experiment_resources_mock, experiment_tracker_mock, mock_sleep
+    ):
+        experiment_resources_mock.get.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_experiment.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_tensorboard.return_value = (
+            _TEST_TENSORBOARD_RESOURCE_NAME
+        )
+        logdir = self.get_temp_dir()
+        uploader = _create_uploader(_create_mock_client(), logdir, one_shot=False)
+        uploader.create_experiment()
+
+        def stop_and_raise():
+            uploader._continue_uploading = False
+            raise exceptions.ResourceExhausted("429")
+
+        with mock.patch.object(uploader, "_upload_once", side_effect=stop_and_raise):
+            uploader.start_uploading()
+
+        mock_sleep.assert_not_called()
+
+    @patch("google.api_core.retry.retry_unary.time.sleep")
+    @patch.object(
+        uploader_utils.OnePlatformResourceManager,
+        "get_run_resource_name",
+        autospec=True,
+    )
+    @patch.object(metadata, "_experiment_tracker", autospec=True)
+    @patch.object(experiment_resources, "Experiment", autospec=True)
+    def test_continuous_mode_threads_no_deadline_policy_to_resource_mgr_and_blobs(
+        self,
+        experiment_resources_mock,
+        experiment_tracker_mock,
+        run_resource_mock,
+        mock_sleep,
+    ):
+        experiment_resources_mock.get.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_experiment.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_tensorboard.return_value = (
+            _TEST_TENSORBOARD_RESOURCE_NAME
+        )
+        mock_client = _create_mock_client()
+        mock_bucket = mock.create_autospec(storage.Bucket)
+        mock_blob = mock.create_autospec(storage.Blob)
+        mock_bucket.blob.return_value = mock_blob
+        mock_blob.upload_from_string.side_effect = [
+            exceptions.RetryError(
+                "GCS 120s timeout", exceptions.ServiceUnavailable("503")
+            ),
+            None,
+        ]
+        run_resource_mock.return_value = _TEST_ONE_PLATFORM_RUN_NAME
+
+        uploader = _create_uploader(
+            writer_client=mock_client,
+            logdir=_TEST_LOG_DIR_NAME,
+            blob_storage_bucket=mock_bucket,
+            one_shot=False,
+        )
+        uploader.create_experiment()
+
+        self.assertIsNotNone(uploader._one_platform_resource_manager._retry_policy)
+        self.assertIsNone(
+            uploader._one_platform_resource_manager._retry_policy.timeout
+        )
+        blob_sender = uploader._request_sender._blob_request_sender
+        blob_id = blob_sender._send_blob(b"payload", "prefix")
+        self.assertIsNotNone(blob_id)
+        self.assertEqual(2, mock_blob.upload_from_string.call_count)
+        mock_sleep.assert_called_once()
+
+    @patch.object(metadata, "_experiment_tracker", autospec=True)
+    @patch.object(experiment_resources, "Experiment", autospec=True)
+    def test_start_uploading_one_shot_propagates_retry_error(
+        self, experiment_resources_mock, experiment_tracker_mock
+    ):
+        experiment_resources_mock.get.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_experiment.return_value = _TEST_EXPERIMENT_NAME
+        experiment_tracker_mock.set_tensorboard.return_value = (
+            _TEST_TENSORBOARD_RESOURCE_NAME
+        )
+        logdir = self.get_temp_dir()
+        mock_client = _create_mock_client()
+        uploader = _create_uploader(mock_client, logdir, one_shot=True)
+        uploader.create_experiment()
+
+        with mock.patch.object(
+            uploader,
+            "_upload_once",
+            side_effect=exceptions.RetryError(
+                "Deadline exceeded", exceptions.ResourceExhausted("429")
+            ),
+        ):
+            with self.assertRaises(exceptions.RetryError):
+                uploader.start_uploading()
+
+    @patch("google.api_core.retry.retry_unary.time.sleep")
+    @patch.object(metadata, "_experiment_tracker", autospec=True)
+    @patch.object(experiment_resources, "Experiment", autospec=True)
+    def test_create_experiment_retries_transient_errors(
+        self, experiment_resources_mock, experiment_tracker_mock, mock_sleep
+    ):
+        experiment_resources_mock.get.side_effect = [
+            exceptions.ResourceExhausted("429"),
+            _TEST_EXPERIMENT_NAME,
+        ]
+        experiment_tracker_mock.set_experiment.side_effect = [
+            exceptions.ServiceUnavailable("503"),
+            _TEST_EXPERIMENT_NAME,
+        ]
+        experiment_tracker_mock.set_tensorboard.side_effect = [
+            exceptions.InternalServerError("500"),
+            _TEST_TENSORBOARD_RESOURCE_NAME,
+        ]
+        logdir = self.get_temp_dir()
+        uploader = _create_uploader(_create_mock_client(), logdir)
+        uploader.create_experiment()
+        self.assertEqual(2, experiment_resources_mock.get.call_count)
+        self.assertEqual(2, experiment_tracker_mock.set_experiment.call_count)
+        self.assertEqual(2, experiment_tracker_mock.set_tensorboard.call_count)
+        self.assertEqual(3, mock_sleep.call_count)
 
     @patch.object(
         uploader_utils.OnePlatformResourceManager,
@@ -2172,6 +2446,24 @@ class ScalarBatchedRequestSenderTest(tf.test.TestCase):
         with self.assertRaises(uploader_lib.ExperimentNotFoundError):
             sender.flush()
 
+    @patch.object(uploader_utils.OnePlatformResourceManager, "get_run_resource_name")
+    def test_propagates_experiment_deletion_google_api_not_found(
+        self, run_resource_mock
+    ):
+        run_resource_mock.return_value = _TEST_ONE_PLATFORM_RUN_NAME
+        event = event_pb2.Event(step=1)
+        event.summary.value.add(tag="foo", simple_value=1.0)
+
+        mock_client = _create_mock_client()
+        sender = _create_scalar_request_sender("123", mock_client)
+        self._add_events(sender, _apply_compat([event]))
+
+        mock_client.write_tensorboard_experiment_data.side_effect = (
+            exceptions.NotFound("nope")
+        )
+        with self.assertRaises(uploader_lib.ExperimentNotFoundError):
+            sender.flush()
+
     def test_no_budget_for_base_request(self):
         mock_client = _create_mock_client()
         long_experiment_id = "A" * 12
@@ -2581,6 +2873,93 @@ class FileRequestSenderTest(tf.test.TestCase):
 
         mock_client.write_tensorboard_run_data.assert_called_once()
 
+    @patch("google.api_core.retry.retry_unary.time.sleep")
+    def test_add_files_retries_transient_google_api_error(self, mock_sleep):
+        mock_client = _create_mock_client()
+        mock_client.write_tensorboard_run_data.side_effect = [
+            exceptions.ServiceUnavailable("503"),
+            None,
+        ]
+
+        sender = _create_file_request_sender(
+            api=mock_client,
+            run_resource_id=_TEST_ONE_PLATFORM_RUN_NAME,
+        )
+
+        with tempfile.NamedTemporaryFile() as f1:
+            sender.add_files(
+                files=[f1.name],
+                tag="my_tag",
+                plugin="test_plugin",
+                event_timestamp=timestamp_pb2.Timestamp().FromDatetime(
+                    datetime.datetime.strptime("2020-01-01", "%Y-%m-%d")
+                ),
+            )
+
+        self.assertEqual(2, mock_client.write_tensorboard_run_data.call_count)
+        mock_sleep.assert_called_once()
+
+    def test_add_files_propagates_permanent_google_api_call_error(self):
+        mock_client = _create_mock_client()
+        mock_client.write_tensorboard_run_data.side_effect = (
+            exceptions.PermissionDenied("iam revoked")
+        )
+
+        sender = _create_file_request_sender(
+            api=mock_client,
+            run_resource_id=_TEST_ONE_PLATFORM_RUN_NAME,
+        )
+
+        with tempfile.NamedTemporaryFile() as f1:
+            with self.assertRaises(exceptions.PermissionDenied):
+                sender.add_files(
+                    files=[f1.name],
+                    tag="my_tag",
+                    plugin="test_plugin",
+                    event_timestamp=timestamp_pb2.Timestamp().FromDatetime(
+                        datetime.datetime.strptime("2020-01-01", "%Y-%m-%d")
+                    ),
+                )
+
+        mock_client.write_tensorboard_run_data.assert_called_once()
+
+    def test_add_files_clears_pending_files_after_failed_flush(self):
+        mock_client = _create_mock_client()
+        mock_client.write_tensorboard_run_data.side_effect = [
+            exceptions.PermissionDenied("iam revoked"),
+            None,
+        ]
+
+        sender = _create_file_request_sender(
+            api=mock_client,
+            run_resource_id=_TEST_ONE_PLATFORM_RUN_NAME,
+        )
+        event_timestamp = timestamp_pb2.Timestamp().FromDatetime(
+            datetime.datetime.strptime("2020-01-01", "%Y-%m-%d")
+        )
+
+        with tempfile.NamedTemporaryFile() as f1, tempfile.NamedTemporaryFile() as f2:
+            with self.assertRaises(exceptions.PermissionDenied):
+                sender.add_files(
+                    files=[f1.name],
+                    tag="session_a",
+                    plugin="test_plugin",
+                    event_timestamp=event_timestamp,
+                )
+            sender.add_files(
+                files=[f2.name],
+                tag="session_b",
+                plugin="test_plugin",
+                event_timestamp=event_timestamp,
+            )
+
+        self.assertEqual(2, mock_client.write_tensorboard_run_data.call_count)
+        second_call = mock_client.write_tensorboard_run_data.call_args_list[1][1]
+        self.assertEqual(
+            [os.path.basename(f2.name)],
+            [x.id for x in second_call["time_series_data"][0].values[0].blobs.values],
+        )
+
     def test_add_files_from_local(self):
         mock_client = _create_mock_client()
         bucket = _create_mock_blob_storage()
@@ -2613,6 +2992,97 @@ class FileRequestSenderTest(tf.test.TestCase):
 
         sender._copy_between_buckets("gs://path/to/my/file", None)
         self.assertLen(sender._source_bucket.copy_blob.call_args_list, 1)
+
+    @patch("google.api_core.retry.retry_unary.time.sleep")
+    def test_copy_blobs_and_local_upload_retry_transient_and_retry_errors(
+        self, mock_sleep
+    ):
+        mock_client = _create_mock_client()
+        source_bucket = _create_mock_blob_storage()
+        dest_bucket = _create_mock_blob_storage()
+        dest_blob = mock.create_autospec(storage.Blob)
+        dest_bucket.blob.return_value = dest_blob
+
+        source_bucket.copy_blob.side_effect = [
+            exceptions.ServiceUnavailable("503"),
+            None,
+        ]
+        dest_blob.upload_from_filename.side_effect = [
+            exceptions.RetryError(
+                "GCS 120s timeout", exceptions.ResourceExhausted("429")
+            ),
+            None,
+        ]
+
+        policy = uploader_utils.create_transient_retry(
+            timeout=None, include_retry_error=True
+        )
+        sender = profile_uploader._FileRequestSender(
+            run_resource_id=_TEST_ONE_PLATFORM_RUN_NAME,
+            api=mock_client,
+            rpc_rate_limiter=uploader_utils.RateLimiter(0),
+            max_blob_request_size=128000,
+            max_blob_size=128000,
+            blob_storage_bucket=dest_bucket,
+            blob_storage_folder=None,
+            tracker=upload_tracker.UploadTracker(verbosity=0),
+            source_bucket=source_bucket,
+            retry_policy=policy,
+        )
+
+        self.assertIs(sender._time_series_resource_manager._retry_policy, policy)
+        sender._copy_between_buckets("gs://path/to/my/file", "dst")
+        sender._upload_from_local("/tmp/file", "dst")
+        self.assertEqual(2, source_bucket.copy_blob.call_count)
+        self.assertEqual(2, dest_blob.upload_from_filename.call_count)
+        self.assertEqual(2, mock_sleep.call_count)
+
+    @patch.object(uploader_utils.OnePlatformResourceManager, "get_run_resource_name")
+    def test_profile_request_sender_retains_files_until_upload_succeeds(
+        self, run_resource_mock
+    ):
+        run_resource_mock.return_value = _TEST_ONE_PLATFORM_RUN_NAME
+        mock_client = _create_mock_client()
+        policy = uploader_utils.create_transient_retry(
+            timeout=None, include_retry_error=True
+        )
+        prof_session = "2021_01_01_01_10_10"
+
+        with tempfile.TemporaryDirectory() as logdir:
+            prof_path = os.path.join(
+                logdir, profile_uploader.ProfileRequestSender.PROFILE_PATH
+            )
+            run_path = os.path.join(prof_path, prof_session)
+            os.makedirs(run_path)
+
+            sender = profile_uploader.ProfileRequestSender(
+                experiment_resource_name=_TEST_ONE_PLATFORM_EXPERIMENT_NAME,
+                api=mock_client,
+                upload_limits=uploader_constants.UploadLimits(),
+                blob_rpc_rate_limiter=uploader_utils.RateLimiter(0),
+                blob_storage_bucket=_create_mock_blob_storage(),
+                blob_storage_folder=None,
+                tracker=upload_tracker.UploadTracker(verbosity=0),
+                logdir=logdir,
+                source_bucket=None,
+                retry_policy=policy,
+            )
+            self.assertIs(sender._one_platform_resource_manager._retry_policy, policy)
+
+            with tempfile.NamedTemporaryFile(suffix=".xplane.pb", dir=run_path):
+                with mock.patch.object(
+                    profile_uploader._FileRequestSender,
+                    "add_files",
+                    side_effect=[exceptions.ServiceUnavailable("503"), None],
+                ) as mock_add_files:
+                    with self.assertRaises(exceptions.ServiceUnavailable):
+                        sender.send_request(uploader_utils.DEFAULT_PROFILE_RUN_NAME)
+                    # File must still be retried on next cycle after failure.
+                    sender.send_request(uploader_utils.DEFAULT_PROFILE_RUN_NAME)
+                    # After success, subsequent cycle must not re-upload it.
+                    sender.send_request(uploader_utils.DEFAULT_PROFILE_RUN_NAME)
+
+                    self.assertEqual(2, mock_add_files.call_count)
 
 
 class VarintCostTest(tf.test.TestCase):

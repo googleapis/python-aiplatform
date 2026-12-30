@@ -23,6 +23,7 @@ import os
 import re
 from typing import DefaultDict, Dict, Generator, List, Optional, Set, Tuple
 
+from google.api_core import retry
 from google.cloud import storage
 from google.cloud.aiplatform.compat.services import (
     tensorboard_service_client,
@@ -74,6 +75,7 @@ class ProfileRequestSender(uploader_utils.RequestSender):
         tracker: upload_tracker.UploadTracker,
         logdir: str,
         source_bucket: Optional[storage.Bucket],
+        retry_policy: Optional[retry.Retry] = None,
     ):
         """Constructs ProfileRequestSender for the given experiment resource.
 
@@ -104,6 +106,8 @@ class ProfileRequestSender(uploader_utils.RequestSender):
             source_bucket (Optional[storage.Bucket]):
                 Optional. The user's specified `storage.Bucket` to save events to. If a user is uploading from
                 a local directory, this can be None.
+            retry_policy (Optional[retry.Retry]):
+                Optional. Retry policy for transient write API errors.
         """
         self._experiment_resource_name = experiment_resource_name
         self._api = api
@@ -111,7 +115,9 @@ class ProfileRequestSender(uploader_utils.RequestSender):
         self._tag_metadata = {}
         self._tracker = tracker
         self._one_platform_resource_manager = uploader_utils.OnePlatformResourceManager(
-            experiment_resource_name=experiment_resource_name, api=api
+            experiment_resource_name=experiment_resource_name,
+            api=api,
+            retry_policy=retry_policy,
         )
 
         self._run_to_file_request_sender: Dict[str, _FileRequestSender] = {}
@@ -127,6 +133,7 @@ class ProfileRequestSender(uploader_utils.RequestSender):
             source_bucket=source_bucket,
             blob_storage_folder=blob_storage_folder,
             tracker=self._tracker,
+            retry_policy=retry_policy,
         )
 
     def _is_valid_event(self, run_name: str) -> bool:
@@ -204,9 +211,8 @@ class ProfileRequestSender(uploader_utils.RequestSender):
 
         # Loop through any of the profiling sessions within this training run.
         # A training run can have multiple profile sessions.
-        for prof_session, files in self._run_to_profile_loaders[
-            run_name
-        ].prof_sessions_to_files():
+        profile_loader = self._run_to_profile_loaders[run_name]
+        for prof_session, files in profile_loader.prof_sessions_to_files():
             event_time = datetime.datetime.strptime(prof_session, "%Y_%m_%d_%H_%M_%S")
             event_timestamp = timestamp.Timestamp().FromDatetime(event_time)
 
@@ -217,6 +223,7 @@ class ProfileRequestSender(uploader_utils.RequestSender):
                 plugin=self.PLUGIN_NAME,
                 event_timestamp=event_timestamp,
             )
+            profile_loader.mark_files_uploaded(prof_session, files)
 
 
 class _ProfileSessionLoader(object):
@@ -282,8 +289,18 @@ class _ProfileSessionLoader(object):
             if full_file_path not in self._prof_session_to_files[prof_session]:
                 files.append(full_file_path)
 
-        self._prof_session_to_files[prof_session].update(files)
         return files
+
+    def mark_files_uploaded(self, prof_session: str, files: List[str]) -> None:
+        """Records files as uploaded for `prof_session` after upload succeeds.
+
+        Args:
+            prof_session (str):
+                Required. The profiling session name.
+            files (List[str]):
+                Required. File paths that were successfully uploaded.
+        """
+        self._prof_session_to_files[prof_session].update(files)
 
     def prof_sessions_to_files(self) -> Generator[Tuple[str, List[str]], None, None]:
         """Map files to a profile session.
@@ -335,6 +352,7 @@ class _FileRequestSender(object):
         blob_storage_folder: str,
         tracker: upload_tracker.UploadTracker,
         source_bucket: Optional[storage.Bucket] = None,
+        retry_policy: Optional[retry.Retry] = None,
     ):
         """Creates a _FileRequestSender object.
 
@@ -364,6 +382,8 @@ class _FileRequestSender(object):
                 Required. Track any uploads to backend.
             source_bucket (storage.Bucket):
                 Optional. The source bucket to upload from. If not set, use local filesystem instead.
+            retry_policy (Optional[retry.Retry]):
+                Optional. Retry policy for transient write API errors.
         """
         self._run_resource_id = run_resource_id
         self._api = api
@@ -372,12 +392,15 @@ class _FileRequestSender(object):
         self._max_blob_size = max_blob_size
         self._tracker = tracker
         self._time_series_resource_manager = uploader_utils.TimeSeriesResourceManager(
-            run_resource_id, api
+            run_resource_id,
+            api,
+            retry_policy=retry_policy,
         )
 
         self._bucket = blob_storage_bucket
         self._folder = blob_storage_folder
         self._source_bucket = source_bucket
+        self._retry_policy = retry_policy
 
         self._new_request()
 
@@ -427,8 +450,12 @@ class _FileRequestSender(object):
         self._tag = tag
         self._plugin = plugin
         self._event_timestamp = event_timestamp
-        self.flush()
-        self._new_request()
+        try:
+            self.flush()
+        finally:
+            # Always reset so a failed flush doesn't leave stale files queued
+            # for the next add_files call (duplicates or a wrong session tag).
+            self._new_request()
 
     def flush(self):
         """Sends the current file fully, and clears it to make way for the next."""
@@ -489,9 +516,11 @@ class _FileRequestSender(object):
 
         with uploader_utils.request_logger(request):
             try:
-                self._api.write_tensorboard_run_data(
+                uploader_utils.call_with_retry(
+                    self._api.write_tensorboard_run_data,
                     tensorboard_run=self._run_resource_id,
                     time_series_data=request.time_series_data,
+                    retry_policy=self._retry_policy,
                 )
             except grpc.RpcError as e:
                 logger.error("Upload call failed with error %s", e)
@@ -557,10 +586,12 @@ class _FileRequestSender(object):
 
         source_blob = self._source_bucket.blob(blob_name)
 
-        self._source_bucket.copy_blob(
+        uploader_utils.call_with_retry(
+            self._source_bucket.copy_blob,
             source_blob,
             self._bucket,
             blob_path,
+            retry_policy=self._retry_policy,
         )
 
     def _upload_from_local(self, filename: str, blob_path: str):
@@ -573,7 +604,11 @@ class _FileRequestSender(object):
                 Required. A bucket path to upload the file to.a
         """
         blob = self._bucket.blob(blob_path)
-        blob.upload_from_filename(filename)
+        uploader_utils.call_with_retry(
+            blob.upload_from_filename,
+            filename,
+            retry_policy=self._retry_policy,
+        )
 
 
 def _get_blob_from_file(fp: str) -> Optional[str]:

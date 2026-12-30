@@ -22,10 +22,11 @@ import json
 import logging
 import re
 import time
-from typing import Callable, Dict, Generator, List, Optional, Tuple
+from typing import Any, Callable, Dict, Generator, List, Optional, Set, Tuple
 
 from absl import app
 from google.api_core import exceptions
+from google.api_core import retry
 from google.cloud import storage
 from google.cloud.aiplatform.compat.services import (
     tensorboard_service_client,
@@ -36,8 +37,10 @@ from google.cloud.aiplatform.compat.types import tensorboard_service
 from google.cloud.aiplatform.compat.types import tensorboard_time_series
 from google.cloud.aiplatform.metadata import experiment_run_resource
 from google.cloud.aiplatform.tensorboard import tensorboard_resource
+from google.cloud.aiplatform.tensorboard import uploader_constants
 import grpc
 
+from google.protobuf import field_mask_pb2
 from tensorboard.util import tb_logging
 
 TensorboardServiceClient = tensorboard_service_client.TensorboardServiceClient
@@ -45,8 +48,110 @@ DEFAULT_RUN_NAME = "default"
 DEFAULT_PROFILE_RUN_NAME = "profile"
 REPLACE_PATTERN = "[^a-zA-Z0-9\n-]"
 
+# Request only `name` and `display_name` when listing time series so the
+# backend skips expensive per-series metadata reads on large runs.
+_LIST_TIME_SERIES_READ_MASK = field_mask_pb2.FieldMask(paths=["name", "display_name"])
+
+TRANSIENT_EXCEPTIONS = (
+    exceptions.ResourceExhausted,
+    exceptions.TooManyRequests,
+    exceptions.ServiceUnavailable,
+    exceptions.InternalServerError,
+    exceptions.DeadlineExceeded,
+)
+
 logger = tb_logging.get_logger()
 logger.setLevel(logging.WARNING)
+
+
+def is_transient_error(exc: Exception) -> bool:
+    """Returns True if `exc` is a transient Google API error worth retrying."""
+    return isinstance(exc, TRANSIENT_EXCEPTIONS)
+
+
+def _log_retry_error(exc: Exception) -> None:
+    """Logs a warning when a transient API error triggers a retry."""
+    logger.warning(
+        "Transient API error (%s: %s); retrying with exponential backoff.",
+        type(exc).__name__,
+        exc,
+    )
+
+
+def create_transient_retry(
+    initial: float = uploader_constants.DEFAULT_RETRY_INITIAL_DELAY_SECS,
+    maximum: float = uploader_constants.DEFAULT_RETRY_MAXIMUM_DELAY_SECS,
+    multiplier: float = uploader_constants.DEFAULT_RETRY_MULTIPLIER,
+    timeout: Optional[float] = uploader_constants.DEFAULT_RETRY_TIMEOUT_SECS,
+    include_retry_error: bool = False,
+    should_retry: Optional[Callable[[], bool]] = None,
+) -> retry.Retry:
+    """Creates a `google.api_core.retry.Retry` for transient API errors.
+
+    Uses truncated exponential backoff with full jitter
+    (`google.api_core.retry.exponential_sleep_generator`).
+
+    Args:
+        initial (float): Initial delay in seconds before the first retry.
+        maximum (float): Maximum delay in seconds between retries.
+        multiplier (float): Backoff multiplier applied after each attempt.
+        timeout (Optional[float]): Total retry deadline in seconds, or None
+            to retry without a deadline.
+        include_retry_error (bool): If True, also retry `exceptions.RetryError`
+            raised by inner retry wrappers.
+        should_retry (Optional[Callable[[], bool]]): Optional predicate checked
+            before retrying; when it returns False, retries stop immediately.
+
+    Returns:
+        retry.Retry: Configured retry policy.
+    """
+    if include_retry_error:
+        base_predicate = retry.if_exception_type(
+            exceptions.RetryError, *TRANSIENT_EXCEPTIONS
+        )
+    else:
+        base_predicate = is_transient_error
+
+    if should_retry is not None:
+
+        def predicate(exc: Exception) -> bool:
+            return should_retry() and base_predicate(exc)
+
+    else:
+        predicate = base_predicate
+
+    return retry.Retry(
+        predicate=predicate,
+        initial=initial,
+        maximum=maximum,
+        multiplier=multiplier,
+        timeout=timeout,
+        on_error=_log_retry_error,
+    )
+
+
+def call_with_retry(
+    func: Callable[..., Any],
+    *args,
+    retry_policy: Optional[retry.Retry] = None,
+    **kwargs,
+) -> Any:
+    """Calls `func(*args, **kwargs)` retrying transient API errors with backoff."""
+    if retry_policy is None:
+        retry_policy = create_transient_retry()
+
+    def _target():
+        return func(*args, **kwargs)
+
+    return retry_policy(_target)()
+
+
+def _list_time_series(
+    api: TensorboardServiceClient,
+    request: tensorboard_service.ListTensorboardTimeSeriesRequest,
+) -> List[tensorboard_time_series.TensorboardTimeSeries]:
+    """Lists all matching TensorboardTimeSeries, consuming all pages."""
+    return list(api.list_tensorboard_time_series(request=request))
 
 
 def reformat_run_name(run_name: str) -> str:
@@ -94,8 +199,14 @@ class OnePlatformResourceManager(object):
 
     CREATE_RUN_BATCH_SIZE = 1000
     CREATE_TIME_SERIES_BATCH_SIZE = 1000
+    LIST_TIME_SERIES_PAGE_SIZE = 1000
 
-    def __init__(self, experiment_resource_name: str, api: TensorboardServiceClient):
+    def __init__(
+        self,
+        experiment_resource_name: str,
+        api: TensorboardServiceClient,
+        retry_policy: Optional[retry.Retry] = None,
+    ):
         """Constructor for OnePlatformResourceManager.
 
         Args:
@@ -104,11 +215,15 @@ class OnePlatformResourceManager(object):
                 projects/{project}/locations/{location}/tensorboards/{tensorboard}/experiments/{experiment}
             api (TensorboardServiceClient):
                 Required. TensorboardServiceStub for calling various tensorboard services.
+            retry_policy (Optional[retry.Retry]):
+                Optional. Retry policy for transient API errors.
         """
         self._experiment_resource_name = experiment_resource_name
         self._api = api
+        self._retry_policy = retry_policy
         self._run_name_to_run_resource_name: Dict[str, str] = {}
         self._run_tag_name_to_time_series_name: Dict[(str, str), str] = {}
+        self._runs_with_populated_time_series: Set[str] = set()
 
     def batch_create_runs(
         self, run_names: List[str]
@@ -151,33 +266,70 @@ class OnePlatformResourceManager(object):
         }
         created_time_series = []
         for i in range(0, len(run_tag_name_to_time_series_entries), batch_size):
+            batch_entries = run_tag_name_to_time_series_entries[i : i + batch_size]
             requests = [
                 tensorboard_service.CreateTensorboardTimeSeriesRequest(
                     parent=self._run_name_to_run_resource_name[run_name],
                     tensorboard_time_series=time_series,
                 )
-                for (
-                    (run_name, tag_name),
-                    time_series,
-                ) in run_tag_name_to_time_series_entries[i : i + batch_size]
+                for ((run_name, tag_name), time_series) in batch_entries
             ]
 
-            time_series = self._api.batch_create_tensorboard_time_series(
-                parent=self._experiment_resource_name,
-                requests=requests,
-            ).tensorboard_time_series
-
-            self._run_tag_name_to_time_series_name.update(
-                {
-                    (
-                        run_resource_name_to_run_name[
-                            ts.name[: ts.name.index("/timeSeries")]
-                        ],
-                        ts.display_name,
-                    ): ts.name
-                    for ts in time_series
-                }
-            )
+            try:
+                time_series = call_with_retry(
+                    self._api.batch_create_tensorboard_time_series,
+                    parent=self._experiment_resource_name,
+                    requests=requests,
+                    retry_policy=self._retry_policy,
+                ).tensorboard_time_series
+                self._run_tag_name_to_time_series_name.update(
+                    {
+                        (
+                            run_resource_name_to_run_name[
+                                ts.name[: ts.name.index("/timeSeries")]
+                            ],
+                            ts.display_name,
+                        ): ts.name
+                        for ts in time_series
+                    }
+                )
+            except (exceptions.InvalidArgument, exceptions.AlreadyExists) as e:
+                if (
+                    isinstance(e, exceptions.AlreadyExists)
+                    or "already exist" in e.message
+                ):
+                    time_series = []
+                    for (run_name, tag_name), ts_proto in batch_entries:
+                        run_resource_name = self._run_name_to_run_resource_name[
+                            run_name
+                        ]
+                        if run_name not in self._runs_with_populated_time_series:
+                            self._populate_time_series_for_run(
+                                run_name, run_resource_name
+                            )
+                        cached_name = self._run_tag_name_to_time_series_name.get(
+                            (run_name, tag_name)
+                        )
+                        if cached_name:
+                            existing_ts = tensorboard_time_series.TensorboardTimeSeries(
+                                ts_proto
+                            )
+                            existing_ts.name = cached_name
+                            time_series.append(existing_ts)
+                        else:
+                            created_ts = self._create_or_get_time_series(
+                                run_resource_name,
+                                tag_name,
+                                lambda proto=ts_proto: (
+                                    tensorboard_time_series.TensorboardTimeSeries(proto)
+                                ),
+                            )
+                            self._run_tag_name_to_time_series_name[
+                                (run_name, tag_name)
+                            ] = created_ts.name
+                            time_series.append(created_ts)
+                else:
+                    raise
 
             created_time_series.extend(time_series)
 
@@ -229,22 +381,67 @@ class OnePlatformResourceManager(object):
         location = m[2]
         tensorboard = m[3]
         experiment = m[4]
-        experiment_run = experiment_run_resource.ExperimentRun.get(
-            project=project, location=location, run_name=run_name
+        experiment_run = call_with_retry(
+            experiment_run_resource.ExperimentRun.get,
+            project=project,
+            location=location,
+            run_name=run_name,
+            retry_policy=self._retry_policy,
         )
         if not experiment_run:
-            experiment_run = experiment_run_resource.ExperimentRun.create(
-                project=project,
-                location=location,
-                run_name=run_name,
-                experiment=experiment,
-                tensorboard=tensorboard,
-                state=gca_execution.Execution.State.RUNNING,
-            )
+            try:
+                experiment_run = call_with_retry(
+                    experiment_run_resource.ExperimentRun.create,
+                    project=project,
+                    location=location,
+                    run_name=run_name,
+                    experiment=experiment,
+                    tensorboard=tensorboard,
+                    state=gca_execution.Execution.State.RUNNING,
+                    retry_policy=self._retry_policy,
+                )
+            except (exceptions.AlreadyExists, RuntimeError) as e:
+                if (
+                    isinstance(e, exceptions.AlreadyExists)
+                    or "already exists" in str(e).lower()
+                ):
+                    experiment_run = call_with_retry(
+                        experiment_run_resource.ExperimentRun.get,
+                        project=project,
+                        location=location,
+                        run_name=run_name,
+                        retry_policy=self._retry_policy,
+                    )
+                    if not experiment_run:
+                        raise
+                else:
+                    raise
         tb_run_artifact = experiment_run._backing_tensorboard_run
         tb_run = tb_run_artifact.resource
 
         return tb_run
+
+    def _populate_time_series_for_run(
+        self, run_name: str, run_resource_name: str
+    ) -> None:
+        """Pre-populates cached time series names for `run_name` via a single List."""
+        request = tensorboard_service.ListTensorboardTimeSeriesRequest(
+            parent=run_resource_name,
+            page_size=self.LIST_TIME_SERIES_PAGE_SIZE,
+            read_mask=_LIST_TIME_SERIES_READ_MASK,
+        )
+        list_of_time_series = call_with_retry(
+            _list_time_series,
+            self._api,
+            request,
+            retry_policy=self._retry_policy,
+        )
+        for ts in list_of_time_series:
+            if ts.display_name and ts.name:
+                self._run_tag_name_to_time_series_name[(run_name, ts.display_name)] = (
+                    ts.name
+                )
+        self._runs_with_populated_time_series.add(run_name)
 
     def get_time_series_resource_name(
         self,
@@ -272,14 +469,18 @@ class OnePlatformResourceManager(object):
                 Resource name of the time series
         """
         if (run_name, tag_name) not in self._run_tag_name_to_time_series_name:
-            time_series = self._create_or_get_time_series(
-                self.get_run_resource_name(run_name),
-                tag_name,
-                time_series_resource_creator,
-            )
-            self._run_tag_name_to_time_series_name[(run_name, tag_name)] = (
-                time_series.name
-            )
+            run_resource_name = self.get_run_resource_name(run_name)
+            if run_name not in self._runs_with_populated_time_series:
+                self._populate_time_series_for_run(run_name, run_resource_name)
+            if (run_name, tag_name) not in self._run_tag_name_to_time_series_name:
+                time_series = self._create_or_get_time_series(
+                    run_resource_name,
+                    tag_name,
+                    time_series_resource_creator,
+                )
+                self._run_tag_name_to_time_series_name[(run_name, tag_name)] = (
+                    time_series.name
+                )
         return self._run_tag_name_to_time_series_name[(run_name, tag_name)]
 
     def _create_or_get_time_series(
@@ -315,17 +516,24 @@ class OnePlatformResourceManager(object):
         time_series = time_series_resource_creator()
         time_series.display_name = tag_name
         try:
-            time_series = self._api.create_tensorboard_time_series(
-                parent=run_resource_name, tensorboard_time_series=time_series
+            time_series = call_with_retry(
+                self._api.create_tensorboard_time_series,
+                parent=run_resource_name,
+                tensorboard_time_series=time_series,
+                retry_policy=self._retry_policy,
             )
-        except exceptions.InvalidArgument as e:
+        except (exceptions.InvalidArgument, exceptions.AlreadyExists) as e:
             # If the time series display name already exists then retrieve it
-            if "already exist" in e.message:
-                list_of_time_series = self._api.list_tensorboard_time_series(
-                    request=tensorboard_service.ListTensorboardTimeSeriesRequest(
+            if isinstance(e, exceptions.AlreadyExists) or "already exist" in e.message:
+                list_of_time_series = call_with_retry(
+                    _list_time_series,
+                    self._api,
+                    tensorboard_service.ListTensorboardTimeSeriesRequest(
                         parent=run_resource_name,
                         filter="display_name = {}".format(json.dumps(str(tag_name))),
-                    )
+                        read_mask=_LIST_TIME_SERIES_READ_MASK,
+                    ),
+                    retry_policy=self._retry_policy,
                 )
                 num = 0
                 time_series = None
@@ -357,7 +565,14 @@ class OnePlatformResourceManager(object):
 class TimeSeriesResourceManager(object):
     """Helper class managing Time Series resources."""
 
-    def __init__(self, run_resource_id: str, api: TensorboardServiceClient):
+    LIST_TIME_SERIES_PAGE_SIZE = 1000
+
+    def __init__(
+        self,
+        run_resource_id: str,
+        api: TensorboardServiceClient,
+        retry_policy: Optional[retry.Retry] = None,
+    ):
         """Constructor for TimeSeriesResourceManager.
 
         Args:
@@ -366,12 +581,34 @@ class TimeSeriesResourceManager(object):
                     projects/{project}/locations/{location}/tensorboards/{tensorboard}/experiments/{experiment}/runs/{run}
             api (TensorboardServiceClient):
                 Required. A TensorboardServiceStub.
+            retry_policy (Optional[retry.Retry]):
+                Optional. Retry policy for transient API errors.
         """
         self._run_resource_id = run_resource_id
         self._api = api
+        self._retry_policy = retry_policy
         self._tag_to_time_series_proto: Dict[
             str, tensorboard_time_series.TensorboardTimeSeries
         ] = {}
+        self._populated: bool = False
+
+    def _populate_time_series(self) -> None:
+        """Pre-populates cached time series protos via a single List."""
+        request = tensorboard_service.ListTensorboardTimeSeriesRequest(
+            parent=self._run_resource_id,
+            page_size=self.LIST_TIME_SERIES_PAGE_SIZE,
+            read_mask=_LIST_TIME_SERIES_READ_MASK,
+        )
+        list_of_time_series = call_with_retry(
+            _list_time_series,
+            self._api,
+            request,
+            retry_policy=self._retry_policy,
+        )
+        for ts in list_of_time_series:
+            if ts.display_name:
+                self._tag_to_time_series_proto[ts.display_name] = ts
+        self._populated = True
 
     def get_or_create(
         self,
@@ -383,6 +620,11 @@ class TimeSeriesResourceManager(object):
         """
         Get a time series resource with given tag_name, and create a new one on
         OnePlatform if not present.
+
+        Note: Cached protos populated via `ListTensorboardTimeSeries` use a
+        `read_mask` of `("name", "display_name")` and may be sparse compared
+        to newly created protos. Callers should only rely on `name` and
+        `display_name` being populated.
 
         Args:
             tag_name (str):
@@ -406,20 +648,32 @@ class TimeSeriesResourceManager(object):
         if tag_name in self._tag_to_time_series_proto:
             return self._tag_to_time_series_proto[tag_name]
 
+        if not self._populated:
+            self._populate_time_series()
+            if tag_name in self._tag_to_time_series_proto:
+                return self._tag_to_time_series_proto[tag_name]
+
         time_series = time_series_resource_creator()
         time_series.display_name = tag_name
         try:
-            time_series = self._api.create_tensorboard_time_series(
-                parent=self._run_resource_id, tensorboard_time_series=time_series
+            time_series = call_with_retry(
+                self._api.create_tensorboard_time_series,
+                parent=self._run_resource_id,
+                tensorboard_time_series=time_series,
+                retry_policy=self._retry_policy,
             )
-        except exceptions.InvalidArgument as e:
+        except (exceptions.InvalidArgument, exceptions.AlreadyExists) as e:
             # If the time series display name already exists then retrieve it
-            if "already exist" in e.message:
-                list_of_time_series = self._api.list_tensorboard_time_series(
-                    request=tensorboard_service.ListTensorboardTimeSeriesRequest(
+            if isinstance(e, exceptions.AlreadyExists) or "already exist" in e.message:
+                list_of_time_series = call_with_retry(
+                    _list_time_series,
+                    self._api,
+                    tensorboard_service.ListTensorboardTimeSeriesRequest(
                         parent=self._run_resource_id,
                         filter="display_name = {}".format(json.dumps(str(tag_name))),
-                    )
+                        read_mask=_LIST_TIME_SERIES_READ_MASK,
+                    ),
+                    retry_policy=self._retry_policy,
                 )
                 num = 0
                 time_series = None
@@ -497,6 +751,7 @@ def get_blob_storage_bucket_and_folder(
     api_client: TensorboardServiceClient,
     tensorboard_resource_name: str,
     project_id: str,
+    retry_policy: Optional[retry.Retry] = None,
 ) -> Optional[Tuple[storage.Bucket, str]]:
     """Get the blob storage bucket and blob storage folder for a given TensorBoard.
 
@@ -504,6 +759,8 @@ def get_blob_storage_bucket_and_folder(
         api_client (TensorboardServiceClient): Required. TensorBoard service client
         tensorboard_resource_name (str): Required. Full TensorBoard name.
         project_id (str): Required. Project ID.
+        retry_policy (Optional[retry.Retry]): Optional retry policy for
+            transient errors.
 
     Returns:
         Blob storage bucket and blob storage folder.
@@ -512,7 +769,16 @@ def get_blob_storage_bucket_and_folder(
         NotFound exception if the TensorBoard does not exist.
     """
     try:
-        tensorboard = api_client.get_tensorboard(name=tensorboard_resource_name)
+        tensorboard = call_with_retry(
+            api_client.get_tensorboard,
+            name=tensorboard_resource_name,
+            retry_policy=retry_policy,
+        )
+    except exceptions.NotFound as not_found_error:
+        raise app.UsageError(
+            "Tensorboard resource %s not found" % tensorboard_resource_name,
+            exitcode=0,
+        ) from not_found_error
     except grpc.RpcError as rpc_error:
         if rpc_error.code() == grpc.StatusCode.NOT_FOUND:
             raise app.UsageError(

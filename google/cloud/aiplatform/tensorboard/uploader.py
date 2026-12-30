@@ -26,6 +26,7 @@ from typing import ContextManager, Dict, FrozenSet, Generator, Iterable, Optiona
 import uuid
 
 from google.api_core import exceptions
+from google.api_core import retry
 from google.cloud import storage
 from google.cloud.aiplatform import base
 from google.cloud.aiplatform.compat.services import (
@@ -230,7 +231,8 @@ class TensorBoardUploader(object):
         self._project = m["project"]
         self._location = m["location"]
 
-        existing_experiment = experiment_resources.Experiment.get(
+        existing_experiment = uploader_utils.call_with_retry(
+            experiment_resources.Experiment.get,
             experiment_name=self._experiment_name,
             project=self._project,
             location=self._location,
@@ -241,14 +243,16 @@ class TensorBoardUploader(object):
         if metadata._experiment_tracker.experiment_name != self._experiment_name:
             logging.info(f"Setting experiment to {self._experiment_name}")
             metadata._experiment_tracker.reset()
-            metadata._experiment_tracker.set_experiment(
+            uploader_utils.call_with_retry(
+                metadata._experiment_tracker.set_experiment,
                 project=self._project,
                 location=self._location,
                 experiment=self._experiment_name,
                 description=self._description,
                 backing_tensorboard=self._tensorboard_resource_name,
             )
-        metadata._experiment_tracker.set_tensorboard(
+        uploader_utils.call_with_retry(
+            metadata._experiment_tracker.set_tensorboard,
             tensorboard=self._tensorboard_resource_name,
             project=self._project,
             location=self._location,
@@ -257,8 +261,19 @@ class TensorBoardUploader(object):
         self._tensorboard_experiment_resource_name = (
             f"{self._tensorboard_resource_name}/experiments/{self._experiment_name}"
         )
+
+        write_retry_policy = None
+        if not self._one_shot:
+            write_retry_policy = uploader_utils.create_transient_retry(
+                timeout=None,
+                include_retry_error=True,
+                should_retry=lambda: self._continue_uploading,
+            )
+
         self._one_platform_resource_manager = uploader_utils.OnePlatformResourceManager(
-            self._tensorboard_experiment_resource_name, self._api
+            self._tensorboard_experiment_resource_name,
+            self._api,
+            retry_policy=write_retry_policy,
         )
 
         self._request_sender = _BatchedRequestSender(
@@ -273,12 +288,14 @@ class TensorBoardUploader(object):
             blob_storage_folder=self._blob_storage_folder,
             one_platform_resource_manager=self._one_platform_resource_manager,
             tracker=self._tracker,
+            retry_policy=write_retry_policy,
         )
 
         # Update partials with experiment name
         for sender in self._additional_senders.keys():
             self._additional_senders[sender] = self._additional_senders[sender](
                 experiment_resource_name=self._tensorboard_experiment_resource_name,
+                retry_policy=write_retry_policy,
             )
 
         self._dispatcher = _Dispatcher(
@@ -325,14 +342,22 @@ class TensorBoardUploader(object):
             if run_name:
                 logging.info("Ending run %s", run_name)
                 try:
-                    run = experiment_run_resource.ExperimentRun.get(
+                    run = uploader_utils.call_with_retry(
+                        experiment_run_resource.ExperimentRun.get,
                         project=self._project,
                         location=self._location,
                         run_name=run_name,
                     )
                     if run:
-                        run.update_state(state=gca_execution.Execution.State.COMPLETE)
-                except exceptions.MethodNotImplemented:
+                        uploader_utils.call_with_retry(
+                            run.update_state,
+                            state=gca_execution.Execution.State.COMPLETE,
+                        )
+                except (
+                    exceptions.MethodNotImplemented,
+                    exceptions.GoogleAPICallError,
+                    exceptions.RetryError,
+                ):
                     logging.warning("Failed to end run %s", run_name)
 
     def start_uploading(self):
@@ -356,9 +381,35 @@ class TensorBoardUploader(object):
                     "performance."
                 )
 
+        backoff_sleep_gen = None
         while self._continue_uploading:
             self._logdir_poll_rate_limiter.tick()
-            self._upload_once()
+            try:
+                self._upload_once()
+                backoff_sleep_gen = None
+            except (
+                exceptions.RetryError,
+                *uploader_utils.TRANSIENT_EXCEPTIONS,
+            ) as e:
+                if self._one_shot:
+                    raise
+                if not self._continue_uploading:
+                    break
+                if backoff_sleep_gen is None:
+                    backoff_sleep_gen = retry.exponential_sleep_generator(
+                        initial=uploader_constants.DEFAULT_RETRY_INITIAL_DELAY_SECS,
+                        maximum=uploader_constants.DEFAULT_RETRY_MAXIMUM_DELAY_SECS,
+                        multiplier=uploader_constants.DEFAULT_RETRY_MULTIPLIER,
+                    )
+                sleep_secs = next(backoff_sleep_gen)
+                logger.warning(
+                    "Upload cycle failed with transient error (%s: %s); "
+                    "retrying after %.1fs.",
+                    type(e).__name__,
+                    e,
+                    sleep_secs,
+                )
+                time.sleep(sleep_secs)
             if self._one_shot:
                 self._end_experiment_runs()
                 break
@@ -513,6 +564,7 @@ class _BatchedRequestSender(object):
         blob_storage_folder: str,
         one_platform_resource_manager: uploader_utils.OnePlatformResourceManager,
         tracker: upload_tracker.UploadTracker,
+        retry_policy: Optional[retry.Retry] = None,
     ):
         """Constructs _BatchedRequestSender for the given experiment resource.
 
@@ -546,6 +598,7 @@ class _BatchedRequestSender(object):
             max_request_size=upload_limits.max_scalar_request_size,
             tracker=self._tracker,
             one_platform_resource_manager=self._one_platform_resource_manager,
+            retry_policy=retry_policy,
         )
         self._tensor_request_sender = _TensorBatchedRequestSender(
             experiment_resource_id=experiment_resource_name,
@@ -555,6 +608,7 @@ class _BatchedRequestSender(object):
             max_tensor_point_size=upload_limits.max_tensor_point_size,
             tracker=self._tracker,
             one_platform_resource_manager=self._one_platform_resource_manager,
+            retry_policy=retry_policy,
         )
         self._blob_request_sender = _BlobRequestSender(
             experiment_resource_id=experiment_resource_name,
@@ -566,6 +620,7 @@ class _BatchedRequestSender(object):
             blob_storage_folder=blob_storage_folder,
             tracker=self._tracker,
             one_platform_resource_manager=self._one_platform_resource_manager,
+            retry_policy=retry_policy,
         )
 
     def send_request(
@@ -746,6 +801,7 @@ class _BaseBatchedRequestSender(object):
         max_request_size: int,
         tracker: upload_tracker.UploadTracker,
         one_platform_resource_manager: uploader_utils.OnePlatformResourceManager,
+        retry_policy: Optional[retry.Retry] = None,
     ):
         """Constructor for _BaseBatchedRequestSender.
 
@@ -763,6 +819,7 @@ class _BaseBatchedRequestSender(object):
         self._byte_budget_manager = _ByteBudgetManager(max_request_size)
         self._tracker = tracker
         self._one_platform_resource_manager = one_platform_resource_manager
+        self._retry_policy = retry_policy
 
         # cache: map from Tensorboard tag to TimeSeriesData
         # cleared whenever a new request is created
@@ -832,7 +889,9 @@ class _BaseBatchedRequestSender(object):
 
         Starts a new, empty active request.
         """
-        request = self._request
+        request = tensorboard_service.WriteTensorboardExperimentDataRequest(
+            tensorboard_experiment=self._experiment_resource_id
+        )
         has_data = False
         for (
             run_name,
@@ -858,10 +917,14 @@ class _BaseBatchedRequestSender(object):
         with uploader_utils.request_logger(request):
             with self._get_tracker():
                 try:
-                    self._api.write_tensorboard_experiment_data(
+                    uploader_utils.call_with_retry(
+                        self._api.write_tensorboard_experiment_data,
                         tensorboard_experiment=request.tensorboard_experiment,
                         write_run_data_requests=request.write_run_data_requests,
+                        retry_policy=self._retry_policy,
                     )
+                except exceptions.NotFound as e:
+                    raise ExperimentNotFoundError() from e
                 except grpc.RpcError as e:
                     if (
                         hasattr(e, "code")
@@ -1008,6 +1071,7 @@ class _ScalarBatchedRequestSender(_BaseBatchedRequestSender):
         max_request_size: int,
         tracker: upload_tracker.UploadTracker,
         one_platform_resource_manager: uploader_utils.OnePlatformResourceManager,
+        retry_policy: Optional[retry.Retry] = None,
     ):
         """Constructor for _ScalarBatchedRequestSender.
 
@@ -1026,6 +1090,7 @@ class _ScalarBatchedRequestSender(_BaseBatchedRequestSender):
             max_request_size,
             tracker,
             one_platform_resource_manager,
+            retry_policy=retry_policy,
         )
 
     def _get_tracker(self) -> ContextManager:
@@ -1072,6 +1137,7 @@ class _TensorBatchedRequestSender(_BaseBatchedRequestSender):
         max_tensor_point_size: int,
         tracker: upload_tracker.UploadTracker,
         one_platform_resource_manager: uploader_utils.OnePlatformResourceManager,
+        retry_policy: Optional[retry.Retry] = None,
     ):
         """Constructor for _TensorBatchedRequestSender.
 
@@ -1090,6 +1156,7 @@ class _TensorBatchedRequestSender(_BaseBatchedRequestSender):
             max_request_size,
             tracker,
             one_platform_resource_manager,
+            retry_policy=retry_policy,
         )
         self._max_tensor_point_size = max_tensor_point_size
 
@@ -1274,6 +1341,7 @@ class _BlobRequestSender(_BaseBatchedRequestSender):
         blob_storage_folder: str,
         tracker: upload_tracker.UploadTracker,
         one_platform_resource_manager: uploader_utils.OnePlatformResourceManager,
+        retry_policy: Optional[retry.Retry] = None,
     ):
         super().__init__(
             experiment_resource_id,
@@ -1282,6 +1350,7 @@ class _BlobRequestSender(_BaseBatchedRequestSender):
             max_blob_request_size,
             tracker,
             one_platform_resource_manager,
+            retry_policy=retry_policy,
         )
         self._max_blob_size = max_blob_size
         self._bucket = blob_storage_bucket
@@ -1375,7 +1444,11 @@ class _BlobRequestSender(_BaseBatchedRequestSender):
         blob_path = (
             "{}/{}".format(blob_path_prefix, blob_id) if blob_path_prefix else blob_id
         )
-        self._bucket.blob(blob_path).upload_from_string(blob)
+        uploader_utils.call_with_retry(
+            self._bucket.blob(blob_path).upload_from_string,
+            blob,
+            retry_policy=self._retry_policy,
+        )
         return blob_id
 
 

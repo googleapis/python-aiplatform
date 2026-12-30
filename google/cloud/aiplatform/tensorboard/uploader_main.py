@@ -15,6 +15,7 @@
 # limitations under the License.
 #
 """Launches Tensorboard Uploader for TB.GCP."""
+import logging
 import re
 
 from absl import app
@@ -27,6 +28,8 @@ from google.cloud.aiplatform.tensorboard import uploader
 from google.cloud.aiplatform.tensorboard import uploader_constants
 from google.cloud.aiplatform.tensorboard import uploader_utils
 from google.cloud.aiplatform.utils import TensorboardClientWithOverride
+
+_LOGGER = logging.getLogger(__name__)
 
 
 FLAGS = flags.FLAGS
@@ -91,11 +94,20 @@ def main(argv):
         location_override=region,
     )
 
+    startup_retry_policy = (
+        uploader_utils.create_transient_retry(timeout=None)
+        if not FLAGS.one_shot
+        else None
+    )
+
     (
         blob_storage_bucket,
         blob_storage_folder,
     ) = uploader_utils.get_blob_storage_bucket_and_folder(
-        api_client, FLAGS.tensorboard_resource_name, project_id
+        api_client,
+        FLAGS.tensorboard_resource_name,
+        project_id,
+        retry_policy=startup_retry_policy,
     )
 
     experiment_name = FLAGS.experiment_name
@@ -124,7 +136,15 @@ def main(argv):
         run_name_prefix=FLAGS.run_name_prefix,
     )
 
-    tb_uploader.create_experiment()
+    if not FLAGS.one_shot:
+        uploader_utils.call_with_retry(
+            tb_uploader.create_experiment,
+            retry_policy=uploader_utils.create_transient_retry(
+                timeout=None, include_retry_error=True
+            ),
+        )
+    else:
+        tb_uploader.create_experiment()
 
     print(
         "View your Tensorboard at https://{}.{}/experiment/{}".format(
@@ -141,12 +161,22 @@ def get_experiment_display_name_with_override(
 ):
     if experiment_name.isdecimal() and not experiment_display_name:
         try:
-            return jobs.CustomJob.get(
+            return uploader_utils.call_with_retry(
+                jobs.CustomJob.get,
                 resource_name=experiment_name,
                 project=project_id,
                 location=region,
             ).display_name
         except exceptions.NotFound:
+            return experiment_display_name
+        except (exceptions.RetryError, *uploader_utils.TRANSIENT_EXCEPTIONS) as e:
+            _LOGGER.warning(
+                "Failed to fetch CustomJob display name for %s (%s: %s); "
+                "falling back to default display name.",
+                experiment_name,
+                type(e).__name__,
+                e,
+            )
             return experiment_display_name
     return experiment_display_name
 
