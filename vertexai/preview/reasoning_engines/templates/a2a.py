@@ -16,6 +16,7 @@
 
 from collections.abc import AsyncIterator
 import os
+import re
 from typing import Any, Callable, Dict, List, Mapping, Optional, TYPE_CHECKING
 
 
@@ -47,6 +48,86 @@ if TYPE_CHECKING:
         Request = Request
     except (ImportError, AttributeError):
         Request = Any
+
+
+_MREP_JURISDICTIONS = frozenset({"us", "eu"})
+_LOCATION_RE = re.compile(r"^(?=.{3,52}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)+$")
+_PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+_RESOURCE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+
+def _strip_non_empty(value: Optional[str]) -> Optional[str]:
+    """Returns a stripped non-empty string, or None."""
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _regional_location(value: Optional[str]) -> Optional[str]:
+    """Returns a validated regional or mREP location, or None."""
+    stripped = _strip_non_empty(value)
+    if not stripped:
+        return None
+    lowered = stripped.lower()
+    if lowered in _MREP_JURISDICTIONS:
+        return lowered
+    if _LOCATION_RE.fullmatch(lowered):
+        return lowered
+    return None
+
+
+def _resolve_location(
+    ae_env: Optional[str],
+    loc_env: Optional[str],
+    init_loc: Optional[str] = None,
+) -> Optional[str]:
+    """Resolves regional/mREP location, failing closed on invalid env vars."""
+    raw_ae_loc = _strip_non_empty(ae_env)
+    if raw_ae_loc is not None:
+        return _regional_location(raw_ae_loc)
+    raw_loc = _strip_non_empty(loc_env)
+    if raw_loc is not None:
+        if raw_loc.lower() == "global":
+            return _regional_location(init_loc)
+        return _regional_location(raw_loc)
+    return _regional_location(init_loc)
+
+
+def _valid_project(value: Optional[str]) -> Optional[str]:
+    """Returns a stripped, URL-safe project identifier, or None."""
+    stripped = _strip_non_empty(value)
+    if not stripped or not _PROJECT_RE.fullmatch(stripped):
+        return None
+    return stripped
+
+
+def _valid_resource_id(value: Optional[str]) -> Optional[str]:
+    """Returns a stripped, URL-safe resource ID, or None."""
+    stripped = _strip_non_empty(value)
+    if not stripped or not _RESOURCE_ID_RE.fullmatch(stripped):
+        return None
+    return stripped
+
+
+def _build_a2a_url(
+    project: Optional[str],
+    location: Optional[str],
+    resource_id: Optional[str],
+    version: str = "v1beta1",
+) -> Optional[str]:
+    """Builds the default Vertex AI A2A URL if all coordinates are valid."""
+    if not project or not location or not resource_id:
+        return None
+    if location in _MREP_JURISDICTIONS:
+        host = f"aiplatform.{location}.rep.googleapis.com"
+    else:
+        host = f"{location}-aiplatform.googleapis.com"
+    return (
+        f"https://{host}/{version}/"
+        f"projects/{project}/locations/{location}/"
+        f"reasoningEngines/{resource_id}/a2a"
+    )
 
 
 def create_agent_card(
@@ -253,14 +334,35 @@ class A2aAgent:
         from a2a.server.tasks import InMemoryTaskStore
 
         os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "1"
-        project = self._tmpl_attrs.get("project")
-        os.environ["GOOGLE_CLOUD_PROJECT"] = project
-        location = self._tmpl_attrs.get("location")
-        os.environ["GOOGLE_CLOUD_LOCATION"] = location
-        agent_engine_id = os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_ID", "test-agent-engine")
-        version = "v1beta1"
+        env_project = _strip_non_empty(os.getenv("GOOGLE_CLOUD_PROJECT"))
+        if env_project is not None:
+            project = _valid_project(env_project)
+        else:
+            project = _valid_project(self._tmpl_attrs.get("project"))
+            if project:
+                os.environ["GOOGLE_CLOUD_PROJECT"] = project
+        location = _resolve_location(
+            os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION"),
+            os.getenv("GOOGLE_CLOUD_LOCATION"),
+            self._tmpl_attrs.get("location"),
+        )
+        if location:
+            if not _strip_non_empty(
+                os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION")
+            ):
+                os.environ["GOOGLE_CLOUD_AGENT_ENGINE_LOCATION"] = location
+            if not _strip_non_empty(os.environ.get("GOOGLE_CLOUD_LOCATION")):
+                os.environ["GOOGLE_CLOUD_LOCATION"] = location
+        env_engine_id = os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_ID")
+        raw_engine_id = _strip_non_empty(env_engine_id)
+        if raw_engine_id is None:
+            agent_engine_id = "test-agent-engine"
+        else:
+            agent_engine_id = _valid_resource_id(raw_engine_id)
 
-        self.agent_card.url = f"https://{location}-aiplatform.googleapis.com/{version}/projects/{project}/locations/{location}/reasoningEngines/{agent_engine_id}/a2a"
+        new_url = _build_a2a_url(project, location, agent_engine_id)
+        if new_url:
+            self.agent_card.url = new_url
         self._tmpl_attrs["agent_card"] = self.agent_card
 
         # Create the agent executor if a builder is provided.

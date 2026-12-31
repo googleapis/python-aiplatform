@@ -1036,3 +1036,1037 @@ class TestWrapA2aSecurity:
             "",
             None,
         )
+
+
+@pytest.mark.usefixtures("google_auth_mock")
+class TestA2aAgentSetUpLocationAndUrl:
+    """Tests location resolution and URL preservation in vertexai A2aAgent."""
+
+    def teardown_method(self):
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+            staging_bucket=_TEST_STAGING_BUCKET,
+        )
+
+    def _make_skill(self):
+        # pylint: disable=g-import-not-at-top
+        from a2a import types as a2a_types
+
+        # pylint: enable=g-import-not-at-top
+        return a2a_types.AgentSkill(
+            id="hello_world",
+            name="Returns hello world",
+            description="just returns hello world",
+            tags=["hello world"],
+            examples=["hi"],
+        )
+
+    def test_vertex_a2a_prefers_agent_engine_location_env_var(self):
+        """GOOGLE_CLOUD_AGENT_ENGINE_LOCATION overrides global_config location."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location="us-central1",
+            credentials=_TEST_CREDENTIALS,
+        )
+        card = a2a_template.create_agent_card(
+            agent_name="Regional Agent",
+            description="Regional agent",
+            skills=[self._make_skill()],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us-east1",
+                "GOOGLE_CLOUD_LOCATION": "us-west1",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            assert os.environ.get("GOOGLE_CLOUD_LOCATION") == "us-west1"
+            assert os.environ.get("GOOGLE_CLOUD_PROJECT") == _TEST_PROJECT
+            expected_url = (
+                "https://us-east1-aiplatform.googleapis.com/v1beta1/"
+                f"projects/{_TEST_PROJECT}/locations/us-east1/"
+                "reasoningEngines/123456/a2a"
+            )
+            assert agent.agent_card.supported_interfaces[0].url == expected_url
+
+    def test_vertex_a2a_falls_back_to_init_location_when_env_unset(self):
+        """Falls back to global_config location when env vars are unset."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location="asia-northeast1",
+            credentials=_TEST_CREDENTIALS,
+        )
+        card = a2a_template.create_agent_card(
+            agent_name="Init Location Agent",
+            description="Init location agent",
+            skills=[self._make_skill()],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {"GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456"},
+            clear=True,
+        ):
+            agent.set_up()
+            actual_loc = os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION")
+            assert actual_loc == "asia-northeast1"
+            assert os.environ.get("GOOGLE_CLOUD_LOCATION") == "asia-northeast1"
+            expected_url = (
+                "https://asia-northeast1-aiplatform.googleapis.com/v1beta1/"
+                f"projects/{_TEST_PROJECT}/locations/asia-northeast1/"
+                "reasoningEngines/123456/a2a"
+            )
+            assert agent.agent_card.supported_interfaces[0].url == expected_url
+
+    def test_vertex_a2a_preserves_explicit_v2_ingress_urls_across_versions(
+        self,
+    ):
+        """Explicit V2 ingress URLs are preserved consistently across versions."""
+        # pylint: disable=g-import-not-at-top
+        from a2a import types as a2a_types
+        from a2a.utils.constants import TransportProtocol
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+        )
+        v2_url = (
+            "https://europe-west1-aiplatform.googleapis.com/"
+            "reasoningEngines/v1/projects/my-project/locations/europe-west1/"
+            "reasoningEngines/123456789/api/api/a2a"
+        )
+        card = a2a_types.AgentCard(
+            name="V2Agent",
+            description="V2 ingress agent",
+            version="1.0.0",
+            default_input_modes=["text/plain"],
+            default_output_modes=["text/plain"],
+            capabilities=a2a_types.AgentCapabilities(
+                streaming=False, extended_agent_card=True
+            ),
+            skills=[self._make_skill()],
+            supported_interfaces=[
+                a2a_types.AgentInterface(
+                    url=v2_url,
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="1.0",
+                ),
+                a2a_types.AgentInterface(
+                    url=v2_url,
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="0.3",
+                ),
+            ],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": _TEST_LOCATION,
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "999",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            ifaces = agent.agent_card.supported_interfaces
+            assert [iface.url for iface in ifaces] == [v2_url, v2_url]
+
+    def test_vertex_a2a_rewrites_placeholder_and_empty_urls_across_versions(
+        self,
+    ):
+        """Placeholder and empty URLs are rewritten across all versions."""
+        # pylint: disable=g-import-not-at-top
+        from a2a import types as a2a_types
+        from a2a.utils.constants import TransportProtocol
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+        )
+        card = a2a_types.AgentCard(
+            name="MultiVersion",
+            description="Multi-version legacy agent",
+            version="1.0.0",
+            default_input_modes=["text/plain"],
+            default_output_modes=["text/plain"],
+            capabilities=a2a_types.AgentCapabilities(),
+            skills=[self._make_skill()],
+            supported_interfaces=[
+                a2a_types.AgentInterface(
+                    url="http://localhost:9999",
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="1.0",
+                ),
+                a2a_types.AgentInterface(
+                    url="",
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="0.3",
+                ),
+            ],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "europe-west1",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "987654",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            expected_url = (
+                "https://europe-west1-aiplatform.googleapis.com/v1beta1/"
+                f"projects/{_TEST_PROJECT}/locations/europe-west1/"
+                "reasoningEngines/987654/a2a"
+            )
+            ifaces = agent.agent_card.supported_interfaces
+            assert [iface.url for iface in ifaces] == [
+                expected_url,
+                expected_url,
+            ]
+
+    def test_vertex_a2a_populates_empty_supported_interfaces(self):
+        """Empty supported_interfaces gets a default HTTP+JSON interface."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location=_TEST_LOCATION,
+            credentials=_TEST_CREDENTIALS,
+        )
+        card = a2a_template.create_agent_card(
+            agent_name="Empty Interfaces",
+            description="Empty interfaces agent",
+            skills=[self._make_skill()],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        del agent.agent_card.supported_interfaces[:]
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us-east1",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            expected_url = (
+                "https://us-east1-aiplatform.googleapis.com/v1beta1/"
+                f"projects/{_TEST_PROJECT}/locations/us-east1/"
+                "reasoningEngines/123456/a2a"
+            )
+            assert len(agent.agent_card.supported_interfaces) == 1
+            assert agent.agent_card.supported_interfaces[0].url == expected_url
+
+    def _patch_preview_a2a_modules(self, monkeypatch):
+        """Mocks A2A v0.3 modules required by preview A2aAgent.set_up()."""
+        mock_a2a_types = mock.MagicMock()
+        mock_a2a_types.TransportProtocol.http_json = "HTTP+JSON"
+        mock_rest_adapter = mock.MagicMock()
+        mock_rest_handler = mock.MagicMock()
+        mock_request_handlers = mock.MagicMock()
+        mock_tasks = mock.MagicMock()
+        monkeypatch.setitem(sys.modules, "a2a.types", mock_a2a_types)
+        monkeypatch.setitem(
+            sys.modules,
+            "a2a.server.apps.rest.rest_adapter",
+            mock_rest_adapter,
+        )
+        monkeypatch.setitem(
+            sys.modules,
+            "a2a.server.request_handlers.rest_handler",
+            mock_rest_handler,
+        )
+        monkeypatch.setitem(
+            sys.modules,
+            "a2a.server.request_handlers",
+            mock_request_handlers,
+        )
+        monkeypatch.setitem(sys.modules, "a2a.server.tasks", mock_tasks)
+        return mock_a2a_types
+
+    def test_preview_a2a_prefers_runtime_location(self, monkeypatch):
+        """Preview A2aAgent prefers GOOGLE_CLOUD_AGENT_ENGINE_LOCATION."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.preview.reasoning_engines.templates import (
+            a2a as preview_a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        self._patch_preview_a2a_modules(monkeypatch)
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location="us-central1",
+            credentials=_TEST_CREDENTIALS,
+        )
+        card = mock.MagicMock(
+            preferred_transport="HTTP+JSON", url="http://localhost:9999/"
+        )
+        agent = preview_a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us-east1",
+                "GOOGLE_CLOUD_LOCATION": "us-west1",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            assert os.environ.get("GOOGLE_CLOUD_LOCATION") == "us-west1"
+            assert os.environ.get("GOOGLE_CLOUD_PROJECT") == _TEST_PROJECT
+            expected_url = (
+                "https://us-east1-aiplatform.googleapis.com/v1beta1/"
+                f"projects/{_TEST_PROJECT}/locations/us-east1/"
+                "reasoningEngines/123456/a2a"
+            )
+            assert agent.agent_card.url == expected_url
+
+    def test_preview_a2a_falls_back_to_init_location(self, monkeypatch):
+        """Preview A2aAgent falls back to global_config location if unset."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.preview.reasoning_engines.templates import (
+            a2a as preview_a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        self._patch_preview_a2a_modules(monkeypatch)
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location="asia-northeast1",
+            credentials=_TEST_CREDENTIALS,
+        )
+        card = mock.MagicMock(
+            preferred_transport="HTTP+JSON", url="http://localhost:9999/"
+        )
+        agent = preview_a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {"GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456"},
+            clear=True,
+        ):
+            agent.set_up()
+            actual_loc = os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION")
+            assert actual_loc == "asia-northeast1"
+            assert os.environ.get("GOOGLE_CLOUD_LOCATION") == "asia-northeast1"
+            expected_url = (
+                "https://asia-northeast1-aiplatform.googleapis.com/v1beta1/"
+                f"projects/{_TEST_PROJECT}/locations/asia-northeast1/"
+                "reasoningEngines/123456/a2a"
+            )
+            assert agent.agent_card.url == expected_url
+
+    def test_vertex_a2a_prefers_google_cloud_location_over_init_location(self):
+        """GOOGLE_CLOUD_LOCATION overrides global_config when runtime var unset."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location="us-central1",
+            credentials=_TEST_CREDENTIALS,
+        )
+        card = a2a_template.create_agent_card(
+            agent_name="Location Fallback Agent",
+            description="Location fallback agent",
+            skills=[self._make_skill()],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": "runtime-project",
+                "GOOGLE_CLOUD_LOCATION": "europe-west4",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            actual_loc = os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION")
+            assert actual_loc == "europe-west4"
+            assert os.environ.get("GOOGLE_CLOUD_PROJECT") == "runtime-project"
+            expected_url = (
+                "https://europe-west4-aiplatform.googleapis.com/v1beta1/"
+                "projects/runtime-project/locations/europe-west4/"
+                "reasoningEngines/123456/a2a"
+            )
+            assert agent.agent_card.supported_interfaces[0].url == expected_url
+
+    def test_vertex_a2a_populates_empty_env_vars_and_skips_global_location(
+        self,
+    ):
+        """Empty env vars are filled and GOOGLE_CLOUD_LOCATION=global skipped."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        aiplatform.init(
+            project=_TEST_PROJECT,
+            location="us-east4",
+            credentials=_TEST_CREDENTIALS,
+        )
+        card = a2a_template.create_agent_card(
+            agent_name="Global Env Agent",
+            description="Global env test agent",
+            skills=[self._make_skill()],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": "",
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "",
+                "GOOGLE_CLOUD_LOCATION": "global",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            assert os.environ.get("GOOGLE_CLOUD_PROJECT") == _TEST_PROJECT
+            actual_loc = os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION")
+            assert actual_loc == "us-east4"
+            assert os.environ.get("GOOGLE_CLOUD_LOCATION") == "global"
+            expected_url = (
+                "https://us-east4-aiplatform.googleapis.com/v1beta1/"
+                f"projects/{_TEST_PROJECT}/locations/us-east4/"
+                "reasoningEngines/123456/a2a"
+            )
+            assert agent.agent_card.supported_interfaces[0].url == expected_url
+
+    def test_vertex_a2a_local_set_up_clone_and_deployed_set_up(self):
+        """Local set_up() -> clone() -> cloudpickle -> set_up() updates cards."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        aiplatform.init(
+            project="local-proj",
+            location="us-central1",
+            credentials=_TEST_CREDENTIALS,
+        )
+        card = a2a_template.create_agent_card(
+            agent_name="LocalThenDeploy",
+            description="Local set_up before clone and deploy",
+            skills=[self._make_skill()],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card, extended_agent_card=card)
+        with mock.patch.dict(os.environ, {}, clear=True):
+            agent.set_up()
+            local_url = agent.agent_card.supported_interfaces[0].url
+            assert "test-agent-engine" in local_url
+
+        cloned = agent.clone()
+        assert cloned.agent_card.supported_interfaces[0].url == (
+            "http://localhost:9999/"
+        )
+        # pylint: disable=g-unsafe-pickle-load
+        restored = cloudpickle.loads(cloudpickle.dumps(cloned))
+        # pylint: enable=g-unsafe-pickle-load
+        # pylint: disable=protected-access
+        restored_ext = restored._tmpl_attrs["extended_agent_card"]
+        # pylint: enable=protected-access
+        assert restored_ext is not restored.agent_card
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": "prod-proj",
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us-east1",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "424242",
+            },
+            clear=True,
+        ):
+            restored.set_up()
+            expected_url = (
+                "https://us-east1-aiplatform.googleapis.com/v1beta1/"
+                "projects/prod-proj/locations/us-east1/"
+                "reasoningEngines/424242/a2a"
+            )
+            restored_url = restored.agent_card.supported_interfaces[0].url
+            assert restored_url == expected_url
+            assert restored_ext.supported_interfaces[0].url == expected_url
+
+    def test_vertex_a2a_propagates_explicit_v2_url_to_blank_secondary(self):
+        """Explicit V2 primary URL propagates to empty secondary HTTP+JSON."""
+        # pylint: disable=g-import-not-at-top
+        from a2a import types as a2a_types
+        from a2a.utils.constants import TransportProtocol
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        v2_url = (
+            "https://europe-west1-aiplatform.googleapis.com/"
+            "reasoningEngines/v1/projects/my-project/locations/europe-west1/"
+            "reasoningEngines/123456789/api/api/a2a"
+        )
+        card = a2a_types.AgentCard(
+            name="MixedV2Agent",
+            description="V2 primary with empty 0.3 secondary",
+            version="1.0.0",
+            default_input_modes=["text/plain"],
+            default_output_modes=["text/plain"],
+            capabilities=a2a_types.AgentCapabilities(),
+            skills=[self._make_skill()],
+            supported_interfaces=[
+                a2a_types.AgentInterface(
+                    url=v2_url,
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="1.0",
+                ),
+                a2a_types.AgentInterface(
+                    url="",
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="0.3",
+                ),
+            ],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": _TEST_LOCATION,
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "999",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            ifaces = agent.agent_card.supported_interfaces
+            assert [iface.url for iface in ifaces] == [v2_url, v2_url]
+
+    def test_vertex_a2a_skips_rewrite_when_coordinates_missing(self):
+        """Missing project or global/whitespace location skips URL rewriting."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        card = a2a_template.create_agent_card(
+            agent_name="MissingCoords",
+            description="Missing coords agent",
+            skills=[self._make_skill()],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        # pylint: disable=protected-access
+        agent._tmpl_attrs["project"] = _TEST_PROJECT
+        agent._tmpl_attrs["location"] = " global "
+        # pylint: enable=protected-access
+        with mock.patch.dict(
+            os.environ,
+            {"GOOGLE_CLOUD_LOCATION": " global "},
+            clear=True,
+        ):
+            agent.set_up()
+            assert "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION" not in os.environ
+            assert agent.agent_card.supported_interfaces[0].url == (
+                "http://localhost:9999/"
+            )
+            # pylint: disable=protected-access
+            assert not agent._tmpl_attrs["auto_populated_slots"]
+            # pylint: enable=protected-access
+
+        # pylint: disable=protected-access
+        agent._tmpl_attrs["project"] = "   "
+        agent._tmpl_attrs["location"] = "   "
+        # pylint: enable=protected-access
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": "   ",
+                "GOOGLE_CLOUD_LOCATION": "   ",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            assert agent.agent_card.supported_interfaces[0].url == (
+                "http://localhost:9999/"
+            )
+
+        # Whitespace-only env vars fall back to init attrs and get normalized.
+        # pylint: disable=protected-access
+        agent._tmpl_attrs["project"] = _TEST_PROJECT
+        agent._tmpl_attrs["location"] = "us-east1"
+        # pylint: enable=protected-access
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": "   ",
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "   ",
+                "GOOGLE_CLOUD_LOCATION": "   ",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            assert os.environ["GOOGLE_CLOUD_PROJECT"] == _TEST_PROJECT
+            ae_loc = os.environ["GOOGLE_CLOUD_AGENT_ENGINE_LOCATION"]
+            assert ae_loc == "us-east1"
+            assert os.environ["GOOGLE_CLOUD_LOCATION"] == "us-east1"
+            expected_url = (
+                "https://us-east1-aiplatform.googleapis.com/v1beta1/"
+                f"projects/{_TEST_PROJECT}/locations/us-east1/"
+                "reasoningEngines/test-agent-engine/a2a"
+            )
+            assert agent.agent_card.supported_interfaces[0].url == expected_url
+
+        # Invalid non-empty env vars fail closed even when _tmpl_attrs or
+        # lower-precedence env vars hold valid values.
+        card2 = a2a_template.create_agent_card(
+            agent_name="InvalidCoords",
+            description="Invalid coords agent",
+            skills=[self._make_skill()],
+        )
+        agent2 = a2a_template.A2aAgent(agent_card=card2)
+        # pylint: disable=protected-access
+        agent2._tmpl_attrs["project"] = _TEST_PROJECT
+        agent2._tmpl_attrs["location"] = "us-east1"
+        # pylint: enable=protected-access
+        oversized_loc = "us-" + "a" * 50
+        for bad_env in (
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us-central1.evil.com",
+                "GOOGLE_CLOUD_LOCATION": "us-west1",
+            },
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_LOCATION": "us-central1.evil.com",
+            },
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": oversized_loc,
+                "GOOGLE_CLOUD_LOCATION": "us-west1",
+            },
+            {
+                "GOOGLE_CLOUD_PROJECT": "bad/project",
+                "GOOGLE_CLOUD_LOCATION": "us-east1",
+            },
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_LOCATION": "us-east1",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "../evil",
+            },
+        ):
+            with mock.patch.dict(os.environ, bad_env, clear=True):
+                agent2.set_up()
+                assert agent2.agent_card.supported_interfaces[0].url == (
+                    "http://localhost:9999/"
+                )
+
+    def test_preview_a2a_skips_rewrite_missing_coords(self, monkeypatch):
+        """Preview A2aAgent skips URL overwrite on missing/global location."""
+        # pylint: disable=g-import-not-at-top
+        from vertexai.preview.reasoning_engines.templates import (
+            a2a as preview_a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        self._patch_preview_a2a_modules(monkeypatch)
+        card = mock.MagicMock(
+            preferred_transport="HTTP+JSON", url="http://localhost:9999/"
+        )
+        agent = preview_a2a_template.A2aAgent(agent_card=card)
+        # pylint: disable=protected-access
+        agent._tmpl_attrs["project"] = _TEST_PROJECT
+        agent._tmpl_attrs["location"] = " global "
+        # pylint: enable=protected-access
+        with mock.patch.dict(
+            os.environ,
+            {"GOOGLE_CLOUD_LOCATION": " global "},
+            clear=True,
+        ):
+            agent.set_up()
+            assert "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION" not in os.environ
+            assert agent.agent_card.url == "http://localhost:9999/"
+
+        # Invalid non-empty runtime env vars fail closed despite _tmpl_attrs.
+        # pylint: disable=protected-access
+        agent._tmpl_attrs["project"] = _TEST_PROJECT
+        agent._tmpl_attrs["location"] = "us-east1"
+        # pylint: enable=protected-access
+        for bad_env in (
+            {
+                "GOOGLE_CLOUD_PROJECT": "bad/project",
+                "GOOGLE_CLOUD_LOCATION": "us-east1",
+            },
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us-central1.evil.com",
+                "GOOGLE_CLOUD_LOCATION": "us-west1",
+            },
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_LOCATION": "us-" + "a" * 50,
+            },
+        ):
+            with mock.patch.dict(os.environ, bad_env, clear=True):
+                agent.set_up()
+                assert agent.agent_card.url == "http://localhost:9999/"
+
+    def test_vertex_a2a_extended_card_grpc_primary_preserved(self):
+        """GRPC primary on extended_agent_card stays intact and does not leak."""
+        # pylint: disable=g-import-not-at-top
+        from a2a import types as a2a_types
+        from a2a.utils.constants import TransportProtocol
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        card = a2a_template.create_agent_card(
+            agent_name="PrimaryHttp",
+            description="HTTP+JSON primary card",
+            skills=[self._make_skill()],
+        )
+        grpc_url = "https://grpc.example.com"
+        ext = a2a_types.AgentCard(
+            name="ExtendedGrpc",
+            description="Extended card with GRPC primary",
+            version="1.0.0",
+            default_input_modes=["text/plain"],
+            default_output_modes=["text/plain"],
+            capabilities=a2a_types.AgentCapabilities(),
+            skills=[self._make_skill()],
+            supported_interfaces=[
+                a2a_types.AgentInterface(
+                    url=grpc_url,
+                    protocol_binding=TransportProtocol.GRPC,
+                    protocol_version="1.0",
+                ),
+                a2a_types.AgentInterface(
+                    url="",
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="0.3",
+                ),
+            ],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card, extended_agent_card=ext)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us-east1",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            expected_url = (
+                "https://us-east1-aiplatform.googleapis.com/v1beta1/"
+                f"projects/{_TEST_PROJECT}/locations/us-east1/"
+                "reasoningEngines/123456/a2a"
+            )
+            ext_ifaces = ext.supported_interfaces
+            assert [iface.url for iface in ext_ifaces] == [
+                grpc_url,
+                expected_url,
+            ]
+
+    def test_vertex_a2a_clone_preserves_explicit_primary_matching_new_url(self):
+        """clone() does not wipe explicit primary URL even when == new_url."""
+        # pylint: disable=g-import-not-at-top
+        from a2a import types as a2a_types
+        from a2a.utils.constants import TransportProtocol
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        new_url = (
+            "https://us-east1-aiplatform.googleapis.com/v1beta1/"
+            f"projects/{_TEST_PROJECT}/locations/us-east1/"
+            "reasoningEngines/123456/a2a"
+        )
+        card = a2a_types.AgentCard(
+            name="ExplicitPrimary",
+            description="Explicit primary matching new_url plus blank secondary",
+            version="1.0.0",
+            default_input_modes=["text/plain"],
+            default_output_modes=["text/plain"],
+            capabilities=a2a_types.AgentCapabilities(),
+            skills=[self._make_skill()],
+            supported_interfaces=[
+                a2a_types.AgentInterface(
+                    url=new_url,
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="1.0",
+                ),
+                a2a_types.AgentInterface(
+                    url="",
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="0.3",
+                ),
+            ],
+        )
+        ext = a2a_types.AgentCard(
+            name="EmptyExtended",
+            description="Distinct extended card with empty interfaces",
+            version="1.0.0",
+            default_input_modes=["text/plain"],
+            default_output_modes=["text/plain"],
+            capabilities=a2a_types.AgentCapabilities(),
+            skills=[self._make_skill()],
+            supported_interfaces=[],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card, extended_agent_card=ext)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us-east1",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            ifaces = agent.agent_card.supported_interfaces
+            assert [iface.url for iface in ifaces] == [new_url, new_url]
+            ext_urls = [iface.url for iface in ext.supported_interfaces]
+            assert ext_urls == [new_url]
+
+        cloned = agent.clone()
+        cloned_ifaces = cloned.agent_card.supported_interfaces
+        assert [iface.url for iface in cloned_ifaces] == [new_url, new_url]
+        # pylint: disable=protected-access
+        cloned_ext = cloned._tmpl_attrs["extended_agent_card"]
+        # pylint: enable=protected-access
+        cloned_ext_ifaces = cloned_ext.supported_interfaces
+        assert [iface.url for iface in cloned_ext_ifaces] == [new_url]
+
+    def test_vertex_a2a_mrep_location_strict_binding_and_url_validation(
+        self, monkeypatch
+    ):
+        """mREP host, strict HTTP+JSON binding, and fallback URL validation."""
+        # pylint: disable=g-import-not-at-top
+        from a2a import types as a2a_types
+        from a2a.utils.constants import TransportProtocol
+        from vertexai.agent_engines.templates import (
+            a2a as a2a_template,
+        )
+        from vertexai.preview.reasoning_engines.templates import (
+            a2a as preview_a2a_template,
+        )
+
+        # pylint: enable=g-import-not-at-top
+        expected_mrep = (
+            "https://aiplatform.us.rep.googleapis.com/v1beta1/"
+            f"projects/{_TEST_PROJECT}/locations/us/"
+            "reasoningEngines/123456/a2a"
+        )
+        card = a2a_types.AgentCard(
+            name="MrepAndStrict",
+            description="Invalid scheme primary, blank HTTP+JSON, unset binding",
+            version="1.0.0",
+            default_input_modes=["text/plain"],
+            default_output_modes=["text/plain"],
+            capabilities=a2a_types.AgentCapabilities(),
+            skills=[self._make_skill()],
+            supported_interfaces=[
+                a2a_types.AgentInterface(
+                    url="ftp://invalid.example.com/a2a",
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="1.0",
+                ),
+                a2a_types.AgentInterface(
+                    url="",
+                    protocol_binding=TransportProtocol.HTTP_JSON,
+                    protocol_version="0.3",
+                ),
+                a2a_types.AgentInterface(
+                    url="",
+                    protocol_binding="",
+                    protocol_version="0.3",
+                ),
+            ],
+        )
+        agent = a2a_template.A2aAgent(agent_card=card)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": f" {_TEST_PROJECT} ",
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": " us ",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": " 123456 ",
+            },
+            clear=True,
+        ):
+            agent.set_up()
+            ifaces = agent.agent_card.supported_interfaces
+            assert [iface.url for iface in ifaces] == [
+                "ftp://invalid.example.com/a2a",
+                expected_mrep,
+                "",
+            ]
+        cloned = agent.clone()
+        cloned_ifaces = cloned.agent_card.supported_interfaces
+        assert [iface.url for iface in cloned_ifaces] == [
+            "ftp://invalid.example.com/a2a",
+            "http://localhost:9999/",
+            "",
+        ]
+
+        # Preview template also formats mREP URLs cleanly.
+        self._patch_preview_a2a_modules(monkeypatch)
+        preview_card = mock.MagicMock(
+            preferred_transport="HTTP+JSON", url="http://localhost:9999/"
+        )
+        preview_agent = preview_a2a_template.A2aAgent(agent_card=preview_card)
+        with mock.patch.dict(
+            os.environ,
+            {
+                "GOOGLE_CLOUD_PROJECT": f" {_TEST_PROJECT} ",
+                "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": " us ",
+                "GOOGLE_CLOUD_AGENT_ENGINE_ID": " 123456 ",
+            },
+            clear=True,
+        ):
+            preview_agent.set_up()
+            assert preview_agent.agent_card.url == expected_mrep
+
+        # Malformed primary URLs (invalid IPv6, port, empty host, control chars)
+        # do not abort set_up(); primary stays untouched and blank secondary
+        # receives the runtime URL.
+        malformed_urls = (
+            "https://[::1/a2a",
+            "https://example.com:99999/a2a",
+            "https://example.com:0/a2a",
+            "https://:8080/a2a",
+            "https://example.com/a2a\r\nX-Injected: 1",
+            "https://example.com/a2a\tfoo",
+            "https://example.com/a2a\x00foo",
+            "https://example.com/a2a\x7ffoo",
+            "https://example.com foo/a2a",
+            "https://good.example.com\\@evil.example.com/a2a",
+            "https://user:secret@example.com/a2a",
+            "https://@example.com/a2a",
+            "http://example.com/a2a",
+        )
+        for bad_url in malformed_urls:
+            bad_card = a2a_types.AgentCard(
+                name="MalformedPrimary",
+                description="Malformed primary with blank secondary",
+                version="1.0.0",
+                default_input_modes=["text/plain"],
+                default_output_modes=["text/plain"],
+                capabilities=a2a_types.AgentCapabilities(),
+                skills=[self._make_skill()],
+                supported_interfaces=[
+                    a2a_types.AgentInterface(
+                        url=bad_url,
+                        protocol_binding=TransportProtocol.HTTP_JSON,
+                        protocol_version="1.0",
+                    ),
+                    a2a_types.AgentInterface(
+                        url="",
+                        protocol_binding=TransportProtocol.HTTP_JSON,
+                        protocol_version="0.3",
+                    ),
+                ],
+            )
+            bad_agent = a2a_template.A2aAgent(agent_card=bad_card)
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                    "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us",
+                    "GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456",
+                },
+                clear=True,
+            ):
+                bad_agent.set_up()
+                bad_ifaces = bad_agent.agent_card.supported_interfaces
+                assert [iface.url for iface in bad_ifaces] == [
+                    bad_url,
+                    expected_mrep,
+                ]
+            cloned_bad = bad_agent.clone()
+            cloned_bad_ifaces = cloned_bad.agent_card.supported_interfaces
+            assert [iface.url for iface in cloned_bad_ifaces] == [
+                bad_url,
+                "http://localhost:9999/",
+            ]
+
+        # Loopback cleartext http:// URLs propagate onto blank secondaries.
+        for loopback_url in (
+            "http://127.0.0.1:8080/a2a",
+            "http://[::1]:8080/a2a",
+        ):
+            lb_card = a2a_types.AgentCard(
+                name="LoopbackPrimary",
+                description="Loopback HTTP primary with blank secondary",
+                version="1.0.0",
+                default_input_modes=["text/plain"],
+                default_output_modes=["text/plain"],
+                capabilities=a2a_types.AgentCapabilities(),
+                skills=[self._make_skill()],
+                supported_interfaces=[
+                    a2a_types.AgentInterface(
+                        url=loopback_url,
+                        protocol_binding=TransportProtocol.HTTP_JSON,
+                        protocol_version="1.0",
+                    ),
+                    a2a_types.AgentInterface(
+                        url="",
+                        protocol_binding=TransportProtocol.HTTP_JSON,
+                        protocol_version="0.3",
+                    ),
+                ],
+            )
+            lb_agent = a2a_template.A2aAgent(agent_card=lb_card)
+            with mock.patch.dict(
+                os.environ,
+                {
+                    "GOOGLE_CLOUD_PROJECT": _TEST_PROJECT,
+                    "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION": "us",
+                    "GOOGLE_CLOUD_AGENT_ENGINE_ID": "123456",
+                },
+                clear=True,
+            ):
+                lb_agent.set_up()
+                lb_ifaces = lb_agent.agent_card.supported_interfaces
+                assert [iface.url for iface in lb_ifaces] == [
+                    loopback_url,
+                    loopback_url,
+                ]

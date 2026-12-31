@@ -16,7 +16,9 @@
 
 from collections.abc import AsyncIterator
 import os
+import re
 from typing import Any, Callable, Dict, List, Mapping, Optional, TYPE_CHECKING
+import urllib.parse
 
 
 if TYPE_CHECKING:
@@ -103,6 +105,131 @@ if TYPE_CHECKING:
         Event = Any
 
 
+_DEFAULT_AGENT_CARD_URL = "http://localhost:9999/"
+_AGENT_CARD_KEY = "agent_card"
+_EXTENDED_CARD_KEY = "extended_agent_card"
+_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_MREP_JURISDICTIONS = frozenset({"us", "eu"})
+_LOCATION_RE = re.compile(r"^(?=.{3,52}$)[a-z][a-z0-9]*(?:-[a-z0-9]+)+$")
+_PROJECT_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.:-]{0,127}$")
+_RESOURCE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$")
+
+
+def _strip_non_empty(value: Optional[str]) -> Optional[str]:
+    """Returns a stripped non-empty string, or None."""
+    if not isinstance(value, str):
+        return None
+    stripped = value.strip()
+    return stripped or None
+
+
+def _is_placeholder_url(url: Optional[str]) -> bool:
+    """Returns True if url is empty or matches the default placeholder URL."""
+    if not url or not url.strip():
+        return True
+    normalized = url.strip().rstrip("/").lower()
+    return normalized == _DEFAULT_AGENT_CARD_URL.rstrip("/").lower()
+
+
+def _normalize_explicit_url(url: Optional[str]) -> Optional[str]:
+    """Returns a stripped valid http(s) URL without userinfo, or None."""
+    stripped = _strip_non_empty(url)
+    if not stripped or _is_placeholder_url(stripped):
+        return None
+    has_bad_char = any(
+        ord(ch) < 0x20 or ord(ch) == 0x7F or ch.isspace() for ch in stripped
+    )
+    if has_bad_char:
+        return None
+    try:
+        parsed = urllib.parse.urlsplit(stripped)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    if not hostname or port == 0 or "\\" in parsed.netloc:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    scheme = parsed.scheme.lower()
+    if scheme == "https":
+        return stripped
+    if scheme == "http" and hostname.lower() in _LOOPBACK_HOSTS:
+        return stripped
+    return None
+
+
+def _is_http_json_binding(interface: Any, http_json: Any) -> bool:
+    """Returns True when an interface uses the HTTP+JSON binding."""
+    return interface.protocol_binding == http_json
+
+
+def _regional_location(value: Optional[str]) -> Optional[str]:
+    """Returns a validated regional or mREP location, or None."""
+    stripped = _strip_non_empty(value)
+    if not stripped:
+        return None
+    lowered = stripped.lower()
+    if lowered in _MREP_JURISDICTIONS:
+        return lowered
+    if _LOCATION_RE.fullmatch(lowered):
+        return lowered
+    return None
+
+
+def _resolve_location(
+    ae_env: Optional[str],
+    loc_env: Optional[str],
+    init_loc: Optional[str] = None,
+) -> Optional[str]:
+    """Resolves regional/mREP location, failing closed on invalid env vars."""
+    raw_ae_loc = _strip_non_empty(ae_env)
+    if raw_ae_loc is not None:
+        return _regional_location(raw_ae_loc)
+    raw_loc = _strip_non_empty(loc_env)
+    if raw_loc is not None:
+        if raw_loc.lower() == "global":
+            return _regional_location(init_loc)
+        return _regional_location(raw_loc)
+    return _regional_location(init_loc)
+
+
+def _valid_project(value: Optional[str]) -> Optional[str]:
+    """Returns a stripped, URL-safe project identifier, or None."""
+    stripped = _strip_non_empty(value)
+    if not stripped or not _PROJECT_RE.fullmatch(stripped):
+        return None
+    return stripped
+
+
+def _valid_resource_id(value: Optional[str]) -> Optional[str]:
+    """Returns a stripped, URL-safe resource ID, or None."""
+    stripped = _strip_non_empty(value)
+    if not stripped or not _RESOURCE_ID_RE.fullmatch(stripped):
+        return None
+    return stripped
+
+
+def _build_a2a_url(
+    project: Optional[str],
+    location: Optional[str],
+    resource_id: Optional[str],
+    version: str = "v1beta1",
+) -> Optional[str]:
+    """Builds the default Vertex AI A2A URL if all coordinates are valid."""
+    if not project or not location or not resource_id:
+        return None
+    if location in _MREP_JURISDICTIONS:
+        host = f"aiplatform.{location}.rep.googleapis.com"
+    else:
+        host = f"{location}-aiplatform.googleapis.com"
+    return (
+        f"https://{host}/{version}/"
+        f"projects/{project}/locations/{location}/"
+        f"reasoningEngines/{resource_id}/a2a"
+    )
+
+
 def create_agent_card(
     agent_name: Optional[str] = None,
     description: Optional[str] = None,
@@ -170,7 +297,7 @@ def create_agent_card(
             "skills": skills,
             "supported_interfaces": [
                 AgentInterface(
-                    url="http://localhost:9999/",
+                    url=_DEFAULT_AGENT_CARD_URL,
                     protocol_binding=TransportProtocol.HTTP_JSON,
                     protocol_version=PROTOCOL_VERSION_CURRENT,
                 )
@@ -328,6 +455,7 @@ class A2aAgent:
             "request_handler_kwargs": request_handler_kwargs or {},
             "request_handler_builder": request_handler_builder,
             "extended_agent_card": extended_agent_card,
+            "auto_populated_slots": {},
         }
         self.agent_card = agent_card
         self.request_handler = None
@@ -338,15 +466,47 @@ class A2aAgent:
         """Clones the A2A agent."""
         import copy
 
+        cloned_card = copy.deepcopy(self.agent_card)
+        extended_card = self._tmpl_attrs.get("extended_agent_card")
+        if extended_card is self.agent_card:
+            cloned_extended_card = cloned_card
+        elif extended_card is not None:
+            cloned_extended_card = copy.deepcopy(extended_card)
+        else:
+            cloned_extended_card = None
+
+        auto_slots = self._tmpl_attrs.get("auto_populated_slots") or {}
+        if auto_slots:
+            # pylint: disable=g-import-not-at-top
+            from a2a.utils.constants import TransportProtocol
+
+            http_json = TransportProtocol.HTTP_JSON
+            card_entries = [(_AGENT_CARD_KEY, cloned_card)]
+            if (
+                cloned_extended_card is not None
+                and cloned_extended_card is not cloned_card
+            ):
+                card_entries.append((_EXTENDED_CARD_KEY, cloned_extended_card))
+            for card_key, card in card_entries:
+                slots = auto_slots.get(card_key) or {}
+                card_ifaces = getattr(card, "supported_interfaces", None) or ()
+                for idx, recorded_url in slots.items():
+                    if 0 <= idx < len(card_ifaces):
+                        interface = card_ifaces[idx]
+                        if interface.url == recorded_url and (
+                            _is_http_json_binding(interface, http_json)
+                        ):
+                            interface.url = _DEFAULT_AGENT_CARD_URL
+
         return A2aAgent(
-            agent_card=copy.deepcopy(self.agent_card),
+            agent_card=cloned_card,
             task_store_builder=self._tmpl_attrs.get("task_store_builder"),
             task_store_kwargs=self._tmpl_attrs.get("task_store_kwargs"),
             agent_executor_kwargs=self._tmpl_attrs.get("agent_executor_kwargs"),
             agent_executor_builder=self._tmpl_attrs.get("agent_executor_builder"),
             request_handler_kwargs=self._tmpl_attrs.get("request_handler_kwargs"),
             request_handler_builder=self._tmpl_attrs.get("request_handler_builder"),
-            extended_agent_card=self._tmpl_attrs.get("extended_agent_card"),
+            extended_agent_card=cloned_extended_card,
         )
 
     def set_up(self):
@@ -359,34 +519,132 @@ class A2aAgent:
 
         os.environ["GOOGLE_GENAI_USE_VERTEXAI"] = "1"
 
-        project = os.environ.get("GOOGLE_CLOUD_PROJECT")
-        location = os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION") or os.getenv(
-            "GOOGLE_CLOUD_LOCATION"
+        project = _valid_project(os.environ.get("GOOGLE_CLOUD_PROJECT"))
+        location = _resolve_location(
+            os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION"),
+            os.getenv("GOOGLE_CLOUD_LOCATION"),
         )
         if location:
-            if "GOOGLE_CLOUD_AGENT_ENGINE_LOCATION" not in os.environ:
+            if not _strip_non_empty(
+                os.environ.get("GOOGLE_CLOUD_AGENT_ENGINE_LOCATION")
+            ):
                 os.environ["GOOGLE_CLOUD_AGENT_ENGINE_LOCATION"] = location
-            if "GOOGLE_CLOUD_LOCATION" not in os.environ:
+            if not _strip_non_empty(os.environ.get("GOOGLE_CLOUD_LOCATION")):
                 os.environ["GOOGLE_CLOUD_LOCATION"] = location
 
-        runtime_id = os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_ID", "test-agent-engine")
-        version = "v1beta1"
-
-        new_url = f"https://{location}-aiplatform.googleapis.com/{version}/projects/{project}/locations/{location}/reasoningEngines/{runtime_id}/a2a"
-        if not self.agent_card.supported_interfaces:
-            from a2a.types import AgentInterface
-            from a2a.utils.constants import TransportProtocol, PROTOCOL_VERSION_CURRENT
-
-            self.agent_card.supported_interfaces.append(
-                AgentInterface(
-                    url=new_url,
-                    protocol_binding=TransportProtocol.HTTP_JSON,
-                    protocol_version=PROTOCOL_VERSION_CURRENT,
-                )
-            )
+        env_runtime_id = os.getenv("GOOGLE_CLOUD_AGENT_ENGINE_ID")
+        raw_runtime_id = _strip_non_empty(env_runtime_id)
+        if raw_runtime_id is None:
+            runtime_id = "test-agent-engine"
         else:
-            # primary interface must be HTTP+JSON
-            self.agent_card.supported_interfaces[0].url = new_url
+            runtime_id = _valid_resource_id(raw_runtime_id)
+
+        new_url = _build_a2a_url(project, location, runtime_id)
+        prev_slots = self._tmpl_attrs.get("auto_populated_slots") or {}
+        from a2a.types import AgentInterface
+        from a2a.utils.constants import PROTOCOL_VERSION_CURRENT
+        from a2a.utils.constants import TransportProtocol
+
+        http_json = TransportProtocol.HTTP_JSON
+
+        def _is_rewritable(card_key: str, idx: int, url: Optional[str]) -> bool:
+            card_prev = prev_slots.get(card_key) or {}
+            return _is_placeholder_url(url) or (
+                idx in card_prev and url == card_prev[idx]
+            )
+
+        def _rewrite_interfaces(
+            card_key: str,
+            ifaces: Any,
+            target_url: Optional[str],
+            is_auto: bool,
+        ) -> Dict[int, str]:
+            card_prev = prev_slots.get(card_key) or {}
+            card_slots: Dict[int, str] = {}
+            for idx, interface in enumerate(ifaces):
+                if not _is_http_json_binding(interface, http_json):
+                    continue
+                if _is_rewritable(card_key, idx, interface.url):
+                    if target_url:
+                        interface.url = target_url
+                        if is_auto:
+                            card_slots[idx] = target_url
+                    elif idx in card_prev and interface.url == card_prev[idx]:
+                        card_slots[idx] = card_prev[idx]
+            return card_slots
+
+        new_slots: Dict[str, Dict[int, str]] = {}
+        fallback_url = new_url
+        fallback_is_auto = True
+        interfaces = self.agent_card.supported_interfaces
+        if not interfaces:
+            if new_url:
+                interfaces.append(
+                    AgentInterface(
+                        url=new_url,
+                        protocol_binding=http_json,
+                        protocol_version=PROTOCOL_VERSION_CURRENT,
+                    )
+                )
+                new_slots[_AGENT_CARD_KEY] = {0: new_url}
+        else:
+            primary = interfaces[0]
+            is_rewritable = _is_rewritable(_AGENT_CARD_KEY, 0, primary.url)
+            is_http = _is_http_json_binding(primary, http_json)
+            if is_http and not is_rewritable:
+                explicit_url = _normalize_explicit_url(primary.url)
+                if explicit_url:
+                    fallback_url = explicit_url
+                    fallback_is_auto = False
+            agent_slots = _rewrite_interfaces(
+                _AGENT_CARD_KEY, interfaces, fallback_url, fallback_is_auto
+            )
+            if agent_slots:
+                new_slots[_AGENT_CARD_KEY] = agent_slots
+
+        extended_card = self._tmpl_attrs.get("extended_agent_card")
+        if extended_card is self.agent_card:
+            if _AGENT_CARD_KEY in new_slots:
+                new_slots[_EXTENDED_CARD_KEY] = dict(new_slots[_AGENT_CARD_KEY])
+        elif extended_card is not None:
+            ext_ifaces = getattr(extended_card, "supported_interfaces", None)
+            if ext_ifaces is not None:
+                if not ext_ifaces:
+                    if fallback_url:
+                        ext_ifaces.append(
+                            AgentInterface(
+                                url=fallback_url,
+                                protocol_binding=http_json,
+                                protocol_version=PROTOCOL_VERSION_CURRENT,
+                            )
+                        )
+                        if fallback_is_auto:
+                            new_slots[_EXTENDED_CARD_KEY] = {0: fallback_url}
+                else:
+                    ext_primary = ext_ifaces[0]
+                    ext_fallback = fallback_url
+                    ext_is_auto = fallback_is_auto
+                    ext_rewritable = _is_rewritable(
+                        _EXTENDED_CARD_KEY, 0, ext_primary.url
+                    )
+                    if (
+                        _is_http_json_binding(ext_primary, http_json)
+                        and not ext_rewritable
+                    ):
+                        explicit_ext = _normalize_explicit_url(ext_primary.url)
+                        if explicit_ext:
+                            ext_fallback = explicit_ext
+                            ext_is_auto = False
+                    ext_slots = _rewrite_interfaces(
+                        _EXTENDED_CARD_KEY,
+                        ext_ifaces,
+                        ext_fallback,
+                        ext_is_auto,
+                    )
+                    if ext_slots:
+                        new_slots[_EXTENDED_CARD_KEY] = ext_slots
+
+        self._tmpl_attrs["auto_populated_slots"] = new_slots
         self._tmpl_attrs["agent_card"] = self.agent_card
 
         # Create the agent executor if a builder is provided.
