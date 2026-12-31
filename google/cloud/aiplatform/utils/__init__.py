@@ -322,6 +322,17 @@ def validate_region(
             f"Please provide a region, select from {constants.SUPPORTED_REGIONS}"
         )
 
+    # The region is interpolated into the API hostname (e.g.
+    # f"{region}-aiplatform.{universe_domain}"), so it must be a single
+    # DNS label even when a custom universe/endpoint skips the
+    # supported-region check below. Otherwise a location such as
+    # "x@evil.example#" would change the parsed host of
+    # credential-bearing requests.
+    if not isinstance(region, str) or not re.fullmatch(
+        r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", region.lower()
+    ):
+        raise ValueError(f"Invalid region format: {region!r}")
+
     if initializer.global_config.is_custom_universe_or_endpoint(
         universe_domain=universe_domain,
         api_endpoint=api_endpoint,

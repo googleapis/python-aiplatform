@@ -206,6 +206,32 @@ def test_validate_region_custom_universe_env_and_endpoint():
             importlib.reload(aiplatform.initializer)
 
 
+@pytest.mark.parametrize(
+    "region",
+    [
+        "x@evil.example#",
+        "a/b",
+        "a b",
+        "a:b",
+        "a#b",
+        "-lead",
+        "trail-",
+        "a_b",
+        "a.example",
+    ],
+)
+def test_validate_region_rejects_host_injection_under_custom_universe(region):
+    with pytest.raises(ValueError, match="Invalid region format"):
+        aiplatform.utils.validate_region(
+            region=region, universe_domain="example.com"
+        )
+    with pytest.raises(ValueError, match="Invalid region format"):
+        aiplatform.utils.validate_region(
+            region=region,
+            api_endpoint="u-test-region1-aiplatform.example.com",
+        )
+
+
 def test_timestamped_copy_to_gcs_passes_client_options_off_googleapis(tmp_path):
     local_file = tmp_path / "model.bin"
     local_file.write_bytes(b"data")

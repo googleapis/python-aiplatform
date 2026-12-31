@@ -2982,6 +2982,11 @@ class Endpoint(base.VertexAiResourceNounWithFutureManager, base.PreviewMixin):
                 and self.location
                 and self.location.lower() != "global"
             ):
+                # Validate before rebuilding a regional host from
+                # self.location, matching the other branches below.
+                utils.validate_region(
+                    self.location, universe_domain=effective_universe
+                )
                 default_api_endpoint = _format_default_regional_endpoint(
                     location=self.location,
                     service_base_path=constants.base.API_BASE_PATH,
