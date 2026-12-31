@@ -34156,7 +34156,7 @@ class AgentRuntimeConfig(_common.BaseModel):
     )
     build_config: Optional[ReasoningEngineSpecBuildSpec] = Field(
         default=None,
-        description="""The build config for the Agent Runtime. Allows bringing your own Cloud Build private worker pool (BYOBP) and, optionally, a build-time service account for the container build. Supported keys: `worker_pool` (the resource name of the Cloud Build WorkerPool to use for the build) and `service_account` (the service account that Cloud Build uses to run the build; only applicable when `worker_pool` is specified).""",
+        description="""The build config for the Agent Runtime. Allows bringing your own Cloud Build private worker pool (BYOBP) with a required build-time service account for the container build. Supported keys: `worker_pool` (the resource name of the Cloud Build WorkerPool to use for the build) and `service_account` (the service account that Cloud Build uses to run the build; required when `worker_pool` is specified).""",
     )
     agent_card: Optional[dict[str, Any]] = Field(
         default=None,
@@ -34407,7 +34407,7 @@ class AgentRuntimeConfigDict(TypedDict, total=False):
     """Agent Gateway configuration for a Agent Runtime deployment."""
 
     build_config: Optional[ReasoningEngineSpecBuildSpecDict]
-    """The build config for the Agent Runtime. Allows bringing your own Cloud Build private worker pool (BYOBP) and, optionally, a build-time service account for the container build. Supported keys: `worker_pool` (the resource name of the Cloud Build WorkerPool to use for the build) and `service_account` (the service account that Cloud Build uses to run the build; only applicable when `worker_pool` is specified)."""
+    """The build config for the Agent Runtime. Allows bringing your own Cloud Build private worker pool (BYOBP) with a required build-time service account for the container build. Supported keys: `worker_pool` (the resource name of the Cloud Build WorkerPool to use for the build) and `service_account` (the service account that Cloud Build uses to run the build; required when `worker_pool` is specified)."""
 
     agent_card: Optional[dict[str, Any]]
     """The A2A agent card for the Agent Runtime, as a dictionary with

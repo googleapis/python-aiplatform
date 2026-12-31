@@ -8553,7 +8553,7 @@ class ReasoningEngineSpecBuildSpec(_common.BaseModel):
     )
     service_account: Optional[str] = Field(
         default=None,
-        description="""Optional. The service account that Cloud Build uses to run the build. This field is only applicable when `worker_pool` is specified (i.e., for custom worker pools). If `worker_pool` is not specified, this field is ignored and the build runs using the Google-managed service agent. Format: `projects/{project}/serviceAccounts/{service_account}` or `{service_account}@{project}.iam.gserviceaccount.com`""",
+        description="""Optional. The service account that Cloud Build uses to run the build. Required when `worker_pool` is specified (i.e., for private pools). If `worker_pool` is not specified, this field is ignored and the build runs using the Google-managed service agent. Format: `projects/{project}/serviceAccounts/{service_account}` or `{service_account}@{project}.iam.gserviceaccount.com`""",
     )
 
 
@@ -8564,7 +8564,7 @@ class ReasoningEngineSpecBuildSpecDict(TypedDict, total=False):
     """Optional. Identifier. The resource name of the Cloud Build WorkerPool to use for the build. Format: `projects/{project}/locations/{location}/workerPools/{worker_pool}`"""
 
     service_account: Optional[str]
-    """Optional. The service account that Cloud Build uses to run the build. This field is only applicable when `worker_pool` is specified (i.e., for custom worker pools). If `worker_pool` is not specified, this field is ignored and the build runs using the Google-managed service agent. Format: `projects/{project}/serviceAccounts/{service_account}` or `{service_account}@{project}.iam.gserviceaccount.com`"""
+    """Optional. The service account that Cloud Build uses to run the build. Required when `worker_pool` is specified (i.e., for private pools). If `worker_pool` is not specified, this field is ignored and the build runs using the Google-managed service agent. Format: `projects/{project}/serviceAccounts/{service_account}` or `{service_account}@{project}.iam.gserviceaccount.com`"""
 
 
 ReasoningEngineSpecBuildSpecOrDict = Union[
@@ -20644,7 +20644,7 @@ class AgentEngineConfig(_common.BaseModel):
     )
     build_config: Optional[ReasoningEngineSpecBuildSpec] = Field(
         default=None,
-        description="""The build config for the Agent Engine. Allows bringing your own Cloud Build private worker pool (BYOBP) and, optionally, a build-time service account for the container build. Supported keys: `worker_pool` (the resource name of the Cloud Build WorkerPool to use for the build) and `service_account` (the service account that Cloud Build uses to run the build; only applicable when `worker_pool` is specified).""",
+        description="""The build config for the Agent Engine. Allows bringing your own Cloud Build private worker pool (BYOBP) with a required build-time service account for the container build. Supported keys: `worker_pool` (the resource name of the Cloud Build WorkerPool to use for the build) and `service_account` (the service account that Cloud Build uses to run the build; required when `worker_pool` is specified).""",
     )
 
 
@@ -20881,7 +20881,7 @@ class AgentEngineConfigDict(TypedDict, total=False):
     """The traffic config for the Agent Engine."""
 
     build_config: Optional[ReasoningEngineSpecBuildSpecDict]
-    """The build config for the Agent Engine. Allows bringing your own Cloud Build private worker pool (BYOBP) and, optionally, a build-time service account for the container build. Supported keys: `worker_pool` (the resource name of the Cloud Build WorkerPool to use for the build) and `service_account` (the service account that Cloud Build uses to run the build; only applicable when `worker_pool` is specified)."""
+    """The build config for the Agent Engine. Allows bringing your own Cloud Build private worker pool (BYOBP) with a required build-time service account for the container build. Supported keys: `worker_pool` (the resource name of the Cloud Build WorkerPool to use for the build) and `service_account` (the service account that Cloud Build uses to run the build; required when `worker_pool` is specified)."""
 
 
 AgentEngineConfigOrDict = Union[AgentEngineConfig, AgentEngineConfigDict]
