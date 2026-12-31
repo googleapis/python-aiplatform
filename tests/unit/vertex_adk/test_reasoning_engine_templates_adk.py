@@ -4119,3 +4119,399 @@ class TestAdkTemplateTracingExport:
             assert len(forwarded[0].attributes["big"]) == 65472
         finally:
             reused.shutdown()
+
+
+@pytest.mark.usefixtures("google_auth_mock")
+class TestPreviewAdkTemplateOtelFlushAndTeeing:
+    """Covers bounded/deduped _force_flush_otel and OTLP teeing in preview."""
+
+    # pylint: disable=redefined-outer-name
+
+    @pytest.mark.usefixtures("default_instrumentor_builder_mock")
+    def test_streaming_run_opt_out_and_bounded_timeout(
+        self,
+        monkeypatch,
+        trace_provider_force_flush_mock: mock.Mock,
+        logger_provider_force_flush_mock: mock.Mock,
+    ):
+        """Verifies timeout=0 skips and positive timeout bounds preview flush."""
+        import time
+        import opentelemetry.sdk.trace
+        import opentelemetry.trace
+
+        monkeypatch.setenv("GOOGLE_CLOUD_AGENT_ENGINE_ENABLE_TELEMETRY", "true")
+        monkeypatch.setenv("VERTEX_AI_OTEL_FLUSH_TIMEOUT_SECONDS", "0")
+        app = reasoning_engines.AdkApp(
+            agent=Agent(name=_TEST_AGENT_NAME, model=_TEST_MODEL),
+            enable_tracing=True,
+        )
+        app.set_up()
+        app._tmpl_attrs["in_memory_runner"] = _MockRunner()
+        request_json = json.dumps(
+            {
+                "user_id": _TEST_USER_ID,
+                "message": {"parts": [{"text": "hi"}], "role": "user"},
+            }
+        )
+        list(app.streaming_agent_run_with_events(request_json=request_json))
+        trace_provider_force_flush_mock.assert_not_called()
+        logger_provider_force_flush_mock.assert_not_called()
+
+        monkeypatch.setenv("VERTEX_AI_OTEL_FLUSH_TIMEOUT_SECONDS", "0.05")
+        monkeypatch.setattr(
+            adk_template, "_LAST_FLUSH_TIMEOUT_WARN_TIME", float("-inf")
+        )
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_flush():
+            started.set()
+            release.wait(timeout=5.0)
+            return True
+
+        provider = mock.Mock(spec=opentelemetry.sdk.trace.TracerProvider())
+        provider.force_flush.side_effect = slow_flush
+        try:
+            with (
+                mock.patch.object(
+                    opentelemetry.trace,
+                    "get_tracer_provider",
+                    return_value=provider,
+                ),
+                mock.patch.object(adk_template, "_warn") as mock_warn,
+            ):
+                start = time.monotonic()
+                list(
+                    app.streaming_agent_run_with_events(
+                        request_json=request_json
+                    )
+                )
+                assert time.monotonic() - start < 1.0
+                assert started.wait(timeout=1.0)
+                assert provider.force_flush.call_count == 1
+                assert mock_warn.call_count == 1
+        finally:
+            release.set()
+
+        disp = adk_template._TRACE_FLUSH_DISPATCHER
+        with disp._lock:
+            slots = list(disp._active.values()) + list(disp._pending.values())
+        for slot in slots:
+            slot.future.result(timeout=5.0)
+
+    @pytest.mark.asyncio
+    async def test_bounded_timeout_deduplicates_in_flight(self, monkeypatch):
+        """Verifies preview flush timeout unblocks and deduplicates callers."""
+        import time
+        import opentelemetry.sdk.trace
+        import opentelemetry.trace
+
+        monkeypatch.setenv("VERTEX_AI_OTEL_FLUSH_TIMEOUT_SECONDS", "0.05")
+        monkeypatch.setattr(
+            adk_template, "_LAST_FLUSH_TIMEOUT_WARN_TIME", float("-inf")
+        )
+        started = threading.Event()
+        release = threading.Event()
+
+        def slow_flush():
+            started.set()
+            release.wait(timeout=5.0)
+            return True
+
+        provider = mock.Mock(spec=opentelemetry.sdk.trace.TracerProvider())
+        provider.force_flush.side_effect = slow_flush
+        try:
+            with (
+                mock.patch.object(
+                    opentelemetry.trace,
+                    "get_tracer_provider",
+                    return_value=provider,
+                ),
+                mock.patch.object(adk_template, "_warn") as mock_warn,
+            ):
+                start = time.monotonic()
+                await asyncio.gather(
+                    *(
+                        adk_template._force_flush_otel(
+                            tracing_enabled=True,
+                            logging_enabled=False,
+                        )
+                        for _ in range(3)
+                    )
+                )
+                assert time.monotonic() - start < 1.0
+                assert started.wait(timeout=1.0)
+                assert provider.force_flush.call_count == 1
+                assert mock_warn.call_count == 1
+
+                monkeypatch.setattr(
+                    adk_template,
+                    "_LAST_FLUSH_TIMEOUT_WARN_TIME",
+                    time.monotonic()
+                    - adk_template._OTEL_FLUSH_TIMEOUT_WARN_INTERVAL_SECONDS
+                    - 1.0,
+                )
+                await adk_template._force_flush_otel(
+                    tracing_enabled=True,
+                    logging_enabled=False,
+                )
+                assert mock_warn.call_count == 2
+        finally:
+            release.set()
+
+        disp = adk_template._TRACE_FLUSH_DISPATCHER
+        with disp._lock:
+            slots = list(disp._active.values()) + list(disp._pending.values())
+        for slot in slots:
+            slot.future.result(timeout=5.0)
+
+    def test_tees_otlp_endpoint_and_deduplicates_managed(self, monkeypatch):
+        """Verifies preview _default_instrumentor_builder tees/dedups OTLP."""
+        import opentelemetry.trace
+        import requests
+
+        for key in (
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+            "OTEL_TRACES_EXPORTER",
+            "OTEL_EXPORTER_OTLP_PROTOCOL",
+            "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL",
+            "VERTEX_AI_OTEL_ALLOW_INSECURE_OTLP_HTTP",
+            *adk_template._MANAGED_OTLP_HEADER_ENV_VARS,
+            *adk_template._MANAGED_OTLP_TRANSPORT_ENV_VARS,
+        ):
+            monkeypatch.delenv(key, raising=False)
+        monkeypatch.setenv(
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "https://collector.example.com/",
+        )
+        installed = {"provider": opentelemetry.trace.ProxyTracerProvider()}
+        monkeypatch.setattr(
+            opentelemetry.trace,
+            "get_tracer_provider",
+            lambda: installed["provider"],
+        )
+        monkeypatch.setattr(
+            opentelemetry.trace,
+            "set_tracer_provider",
+            lambda provider: installed.update(provider=provider),
+        )
+        fake_session = requests.Session()
+        with (
+            mock.patch.object(
+                adk_template,
+                "_use_client_cert_effective",
+                return_value=False,
+            ),
+            mock.patch.object(
+                adk_template.requests_auth,
+                "AuthorizedSession",
+                return_value=fake_session,
+            ),
+            mock.patch(
+                "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+                ".OTLPSpanExporter"
+            ) as mock_exporter,
+        ):
+            adk_template._default_instrumentor_builder(
+                _TEST_PROJECT,
+                enable_tracing=True,
+            )
+        provider = installed["provider"]
+        try:
+            processors = provider._active_span_processor._span_processors
+            assert len(processors) == 2
+            assert mock_exporter.call_count == 2
+            second_kwargs = mock_exporter.call_args_list[1].kwargs
+            assert (
+                second_kwargs["endpoint"]
+                == "https://collector.example.com/v1/traces"
+            )
+            assert "session" not in second_kwargs
+        finally:
+            provider.shutdown()
+
+        monkeypatch.setenv(
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "https://telemetry.googleapis.com:443/",
+        )
+        installed["provider"] = opentelemetry.trace.ProxyTracerProvider()
+        with (
+            mock.patch.object(
+                adk_template,
+                "_use_client_cert_effective",
+                return_value=False,
+            ),
+            mock.patch.object(
+                adk_template.requests_auth,
+                "AuthorizedSession",
+                return_value=fake_session,
+            ),
+            mock.patch(
+                "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+                ".OTLPSpanExporter"
+            ) as mock_exporter,
+        ):
+            adk_template._default_instrumentor_builder(
+                _TEST_PROJECT,
+                enable_tracing=True,
+            )
+        dedup_provider = installed["provider"]
+        try:
+            processors = dedup_provider._active_span_processor._span_processors
+            assert len(processors) == 1
+            assert mock_exporter.call_count == 1
+        finally:
+            dedup_provider.shutdown()
+
+        monkeypatch.setenv(
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "https://collector.example.com/",
+        )
+        monkeypatch.setenv("OTEL_TRACES_EXPORTER", "none")
+        installed["provider"] = opentelemetry.trace.ProxyTracerProvider()
+        with (
+            mock.patch.object(
+                adk_template,
+                "_use_client_cert_effective",
+                return_value=False,
+            ),
+            mock.patch.object(
+                adk_template.requests_auth,
+                "AuthorizedSession",
+                return_value=fake_session,
+            ),
+            mock.patch(
+                "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+                ".OTLPSpanExporter"
+            ) as mock_exporter,
+        ):
+            adk_template._default_instrumentor_builder(
+                _TEST_PROJECT,
+                enable_tracing=True,
+            )
+        disabled_provider = installed["provider"]
+        try:
+            procs = disabled_provider._active_span_processor._span_processors
+            assert len(procs) == 1
+            assert mock_exporter.call_count == 1
+        finally:
+            disabled_provider.shutdown()
+
+        assert (
+            adk_template._redact_endpoint_for_log(
+                "https://user;param@collector.example.com/v1/traces"
+            )
+            == "https://collector.example.com"
+        )
+        assert (
+            adk_template._redact_endpoint_for_log(
+                "https://collector.example.com;matrix=tok"
+            )
+            == "<invalid-endpoint>"
+        )
+        assert (
+            adk_template._redact_endpoint_for_log(
+                "https://collector.example.com/v1/traces?q=a\x1bb"
+            )
+            == "<invalid-endpoint>"
+        )
+        assert not adk_template._is_loopback_host("collector.localhost")
+        assert not adk_template._is_loopback_host("localhost.")
+
+        # Base OTLP endpoint appends /v1/traces to parsed path only; signal URL
+        # stays unchanged.
+        monkeypatch.delenv("OTEL_TRACES_EXPORTER", raising=False)
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", raising=False)
+        monkeypatch.setenv(
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "https://collector.example.com/ingest?tenant=blue",
+        )
+        assert (
+            adk_template._resolve_extra_otlp_traces_endpoint(
+                adk_template._DEFAULT_TELEMETRY_ENDPOINT
+            )
+            == "https://collector.example.com/ingest/v1/traces?tenant=blue"
+        )
+        monkeypatch.setenv(
+            "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+            "https://collector.example.com/ingest?tenant=blue",
+        )
+        assert (
+            adk_template._resolve_extra_otlp_traces_endpoint(
+                adk_template._DEFAULT_TELEMETRY_ENDPOINT
+            )
+            == "https://collector.example.com/ingest?tenant=blue"
+        )
+
+        # Plaintext non-loopback HTTP requires explicit opt-in and never allows
+        # auth headers.
+        monkeypatch.delenv("OTEL_TRACES_EXPORTER", raising=False)
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", raising=False)
+        monkeypatch.setenv(
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            "http://collector.example.com:4318",
+        )
+        monkeypatch.delenv(
+            "VERTEX_AI_OTEL_ALLOW_INSECURE_OTLP_HTTP", raising=False
+        )
+        monkeypatch.delenv("OTEL_EXPORTER_OTLP_HEADERS", raising=False)
+        installed["provider"] = opentelemetry.trace.ProxyTracerProvider()
+        with (
+            mock.patch.object(
+                adk_template,
+                "_use_client_cert_effective",
+                return_value=False,
+            ),
+            mock.patch.object(
+                adk_template.requests_auth,
+                "AuthorizedSession",
+                return_value=fake_session,
+            ),
+            mock.patch(
+                "opentelemetry.exporter.otlp.proto.http.trace_exporter"
+                ".OTLPSpanExporter"
+            ) as mock_exporter,
+        ):
+            adk_template._default_instrumentor_builder(
+                _TEST_PROJECT,
+                enable_tracing=True,
+            )
+        blocked_provider = installed["provider"]
+        try:
+            procs = blocked_provider._active_span_processor._span_processors
+            assert len(procs) == 1
+            assert mock_exporter.call_count == 1
+        finally:
+            blocked_provider.shutdown()
+
+        # Loopback HTTP disables requests.Session.trust_env so proxies/netrc
+        # cannot redirect plaintext exports off-box.
+        import opentelemetry.sdk.trace
+
+        monkeypatch.setenv(
+            "OTEL_EXPORTER_OTLP_ENDPOINT", "http://127.0.0.1:4318"
+        )
+        loopback_provider = opentelemetry.sdk.trace.TracerProvider()
+        try:
+            adk_template._maybe_add_extra_otlp_span_processor(
+                loopback_provider, adk_template._DEFAULT_TELEMETRY_ENDPOINT
+            )
+            procs = loopback_provider._active_span_processor._span_processors
+            assert len(procs) == 1
+            exporter = procs[0].span_exporter
+            client = getattr(exporter, "_client", None)
+            transport = getattr(client, "_transport", None)
+            session = getattr(transport, "_session", None) or getattr(
+                exporter, "_session", None
+            )
+            assert session is not None
+            assert not session.trust_env
+            otlp_logger = getattr(client, "_logger", None)
+            if otlp_logger is not None:
+                assert any(
+                    getattr(f, "_adk_otlp_error_redaction_filter", False)
+                    for f in otlp_logger.filters
+                )
+        finally:
+            loopback_provider.shutdown()

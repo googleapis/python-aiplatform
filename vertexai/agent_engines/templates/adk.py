@@ -15,10 +15,16 @@
 #
 import asyncio
 from collections.abc import Awaitable, Mapping, Sequence
+import concurrent.futures
+import contextlib
 import enum
 import hashlib
 import inspect
+import ipaddress
+import logging
+import math
 import os
+import posixpath
 import re
 import threading
 import time
@@ -33,7 +39,9 @@ from typing import (
     TYPE_CHECKING,
     Union,
 )
+import urllib.parse
 import warnings
+import weakref
 
 import google.auth
 from google.auth.transport import mtls
@@ -147,6 +155,65 @@ _ARRAY_ENTRY_FRAMING_BYTES = 8
 _MAX_SCALAR_ARRAY_ENTRY_BYTES = 16
 _MAX_OTLP_ERROR_BODY_CHARS = 512
 _SPAN_TRUNCATION_WARN_INTERVAL_SECONDS = 60.0
+_OTEL_FLUSH_TIMEOUT_WARN_INTERVAL_SECONDS = 60.0
+_OTEL_FLUSH_TIMEOUT_ENV_VAR = "VERTEX_AI_OTEL_FLUSH_TIMEOUT_SECONDS"
+_ALLOW_INSECURE_OTLP_HTTP_ENV_VAR = "VERTEX_AI_OTEL_ALLOW_INSECURE_OTLP_HTTP"
+_OTEL_ENDPOINT_ENV_VAR = "OTEL_EXPORTER_OTLP_ENDPOINT"
+_OTEL_TRACES_ENDPOINT_ENV_VAR = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+_OTEL_LOGS_ENDPOINT_ENV_VAR = "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"
+_OTEL_METRICS_ENDPOINT_ENV_VAR = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"
+_OTEL_TRACES_EXPORTER_ENV_VAR = "OTEL_TRACES_EXPORTER"
+_OTEL_PROTOCOL_ENV_VAR = "OTEL_EXPORTER_OTLP_PROTOCOL"
+_OTEL_TRACES_PROTOCOL_ENV_VAR = "OTEL_EXPORTER_OTLP_TRACES_PROTOCOL"
+_DEFAULT_MANAGED_OTLP_TIMEOUT_SECONDS = 10
+_MAX_LOGGED_ENV_VALUE_CHARS = 64
+_MAX_WARNED_INVALID_ENV_CACHE = 64
+_MANAGED_TELEMETRY_ENDPOINTS = frozenset(
+    {
+        _DEFAULT_TELEMETRY_ENDPOINT,
+        _DEFAULT_MTLS_TELEMETRY_ENDPOINT,
+        _DEFAULT_TELEMETRY_LOGS_ENDPOINT,
+        _DEFAULT_MTLS_TELEMETRY_LOGS_ENDPOINT,
+    }
+)
+_MANAGED_OTLP_HEADER_ENV_VARS = (
+    "OTEL_EXPORTER_OTLP_HEADERS",
+    "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+    "OTEL_EXPORTER_OTLP_LOGS_HEADERS",
+)
+_MANAGED_OTLP_TRANSPORT_ENV_VARS = (
+    "OTEL_EXPORTER_OTLP_CERTIFICATE",
+    "OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE",
+    "OTEL_EXPORTER_OTLP_LOGS_CERTIFICATE",
+    "OTEL_EXPORTER_OTLP_CLIENT_KEY",
+    "OTEL_EXPORTER_OTLP_TRACES_CLIENT_KEY",
+    "OTEL_EXPORTER_OTLP_LOGS_CLIENT_KEY",
+    "OTEL_EXPORTER_OTLP_CLIENT_CERTIFICATE",
+    "OTEL_EXPORTER_OTLP_TRACES_CLIENT_CERTIFICATE",
+    "OTEL_EXPORTER_OTLP_LOGS_CLIENT_CERTIFICATE",
+    "OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER",
+    "OTEL_PYTHON_EXPORTER_OTLP_HTTP_TRACES_CREDENTIAL_PROVIDER",
+    "OTEL_PYTHON_EXPORTER_OTLP_HTTP_LOGS_CREDENTIAL_PROVIDER",
+)
+_OTLP_ENV_LOCK = threading.Lock()
+_WARNED_INVALID_ENV_LOCK = threading.Lock()
+_WARNED_INVALID_ENV_VALUES: set[tuple[str, str]] = set()
+_FLUSH_TIMEOUT_WARN_LOCK = threading.Lock()
+_LAST_FLUSH_TIMEOUT_WARN_TIME = float("-inf")
+_MAX_FLUSH_TIMEOUT_SECONDS = 3600.0
+
+
+def _reset_module_locks_after_fork() -> None:
+    """Reinitializes module-level locks in child processes after fork."""
+    # pylint: disable=global-statement
+    global _OTLP_ENV_LOCK, _WARNED_INVALID_ENV_LOCK, _FLUSH_TIMEOUT_WARN_LOCK
+    _OTLP_ENV_LOCK = threading.Lock()
+    _WARNED_INVALID_ENV_LOCK = threading.Lock()
+    _FLUSH_TIMEOUT_WARN_LOCK = threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_reset_module_locks_after_fork)
 
 
 class _MtlsEndpoint(enum.Enum):
@@ -788,13 +855,253 @@ def _warn(msg: str):
     _warn._LOGGER.warning(msg)  # pyright: ignore[reportFunctionMemberAccess]
 
 
+def _info(msg: str):
+    # pylint: disable=g-import-not-at-top,protected-access
+    if not hasattr(_warn, "_LOGGER"):
+        from google.cloud.aiplatform import base
+
+        _warn._LOGGER = base.Logger(
+            __name__
+        )  # pyright: ignore[reportFunctionMemberAccess]
+
+    _warn._LOGGER.info(msg)  # pyright: ignore[reportFunctionMemberAccess]
+
+
+def _warn_once_invalid_env(env_var: str, raw_value: str, detail: str) -> None:
+    """Logs a truncated warning once per distinct invalid env var value."""
+    if len(raw_value) > _MAX_LOGGED_ENV_VALUE_CHARS:
+        preview = raw_value[:_MAX_LOGGED_ENV_VALUE_CHARS] + "..."
+    else:
+        preview = raw_value
+    cache_key = (env_var, preview)
+    with _WARNED_INVALID_ENV_LOCK:
+        if cache_key in _WARNED_INVALID_ENV_VALUES:
+            return
+        if len(_WARNED_INVALID_ENV_VALUES) >= _MAX_WARNED_INVALID_ENV_CACHE:
+            _WARNED_INVALID_ENV_VALUES.clear()
+        _WARNED_INVALID_ENV_VALUES.add(cache_key)
+    _warn(f"Invalid {env_var}={preview!r}; {detail}")
+
+
+def _get_otel_flush_timeout_seconds() -> Optional[float]:
+    """Returns the per-request OTel flush wait budget in seconds, or None.
+
+    Reads ``VERTEX_AI_OTEL_FLUSH_TIMEOUT_SECONDS``:
+      * Unset or empty -> ``None`` (wait for flush to complete, default).
+      * ``0`` -> ``0.0`` (skip per-request flush completely).
+      * Positive finite float -> max seconds to wait for flush completion.
+      * Invalid, negative, NaN, or infinite -> warns and falls back to ``None``.
+    """
+    raw = os.getenv(_OTEL_FLUSH_TIMEOUT_ENV_VAR)
+    if raw is None or not raw.strip():
+        return None
+    try:
+        value = float(raw.strip())
+    except ValueError:
+        _warn_once_invalid_env(
+            _OTEL_FLUSH_TIMEOUT_ENV_VAR,
+            raw,
+            "expected a non-negative number of seconds. Falling back to"
+            " default flush behavior.",
+        )
+        return None
+    if not math.isfinite(value) or value < 0:
+        _warn_once_invalid_env(
+            _OTEL_FLUSH_TIMEOUT_ENV_VAR,
+            raw,
+            "expected a non-negative finite number of seconds. Falling back to"
+            " default flush behavior.",
+        )
+        return None
+    return value
+
+
+class _InFlightFlush:
+    """Tracks one deduplicated background flush and its removable waiters."""
+
+    def __init__(self, future: concurrent.futures.Future[Any]):
+        self.future = future
+        self._lock = threading.Lock()
+        self._done = False
+        self._waiters: set[tuple[asyncio.AbstractEventLoop, asyncio.Future[Any]]] = (
+            set()
+        )
+        future.add_done_callback(self._notify_all)
+
+    def _resolve_waiter(
+        self,
+        waiter: asyncio.Future[Any],
+        done_future: concurrent.futures.Future[Any],
+    ) -> None:
+        """Transfers the completed flush outcome to a single caller waiter."""
+        if waiter.done():
+            return
+        if done_future.cancelled():
+            waiter.set_result(None)
+            return
+        exc = done_future.exception()
+        if exc is not None:
+            waiter.set_exception(exc)
+        else:
+            waiter.set_result(done_future.result())
+
+    def _schedule_resolve(
+        self,
+        loop: asyncio.AbstractEventLoop,
+        waiter: asyncio.Future[Any],
+        done_future: concurrent.futures.Future[Any],
+    ) -> None:
+        """Schedules waiter resolution on its loop if still open."""
+        if waiter.done() or loop.is_closed():
+            return
+        try:
+            loop.call_soon_threadsafe(self._resolve_waiter, waiter, done_future)
+        except RuntimeError:
+            # The caller's event loop closed before the background flush ended.
+            return
+
+    def _notify_all(self, done_future: concurrent.futures.Future[Any]) -> None:
+        with self._lock:
+            self._done = True
+            subscribers = list(self._waiters)
+            self._waiters.clear()
+        for loop, waiter in subscribers:
+            self._schedule_resolve(loop, waiter, done_future)
+
+    def add_waiter(self) -> Awaitable[Any]:
+        """Returns an awaitable that unsubscribes on timeout/cancellation."""
+        loop = asyncio.get_running_loop()
+        waiter: asyncio.Future[Any] = loop.create_future()
+        entry = (loop, waiter)
+        with self._lock:
+            already_done = self._done
+            if not already_done:
+                self._waiters.add(entry)
+        if already_done:
+            self._resolve_waiter(waiter, self.future)
+            return waiter
+
+        def _unsubscribe(_: asyncio.Future[Any]) -> None:
+            with self._lock:
+                self._waiters.discard(entry)
+
+        waiter.add_done_callback(_unsubscribe)
+        return waiter
+
+
+class _OtelFlushDispatcher:
+    """Dispatches OTel provider force_flush calls with bounded concurrency.
+
+    OpenTelemetry Python's ``BatchProcessor.force_flush(timeout_millis)``
+    ignores ``timeout_millis`` and blocks synchronously on export I/O. Running
+    each signal on a single-worker executor with in-flight deduplication
+    prevents slow exporters from leaking blocked threads under request load.
+    """
+
+    def __init__(self, signal_name: str):
+        self._signal_name = signal_name
+        self._lock = threading.Lock()
+        self._executor: Optional[concurrent.futures.ThreadPoolExecutor] = None
+        self._active: Dict[int, _InFlightFlush] = {}
+        self._pending: Dict[int, _InFlightFlush] = {}
+        if hasattr(os, "register_at_fork"):
+            weak_reinit = weakref.WeakMethod(self._reinit_after_fork)
+
+            def _after_in_child() -> None:
+                reinit = weak_reinit()
+                if reinit is not None:
+                    reinit()
+
+            os.register_at_fork(after_in_child=_after_in_child)
+
+    def _reinit_after_fork(self) -> None:
+        self._lock = threading.Lock()
+        self._executor = None
+        self._active = {}
+        self._pending = {}
+
+    def submit(self, provider: Any) -> _InFlightFlush:
+        """Submits a ``force_flush``, coalescing one pending per provider."""
+        key = id(provider)
+        with self._lock:
+            pending = self._pending.get(key)
+            if pending is not None:
+                return pending
+            if self._executor is None:
+                self._executor = concurrent.futures.ThreadPoolExecutor(
+                    max_workers=1,
+                    thread_name_prefix=f"adk-otel-{self._signal_name}-flush",
+                )
+            slot: List[Optional[_InFlightFlush]] = [None]
+
+            def _run_flush() -> bool:
+                with self._lock:
+                    current = slot[0]
+                    if self._pending.get(key) is current:
+                        self._active[key] = current
+                        self._pending.pop(key, None)
+                try:
+                    return bool(provider.force_flush())
+                except Exception as exc:  # pylint: disable=broad-exception-caught
+                    _warn(
+                        f"Failed to force flush {self._signal_name} telemetry:"
+                        f" {type(exc).__name__}"
+                    )
+                    return False
+                finally:
+                    with self._lock:
+                        current = slot[0]
+                        if self._active.get(key) is current:
+                            self._active.pop(key, None)
+                        if self._pending.get(key) is current:
+                            self._pending.pop(key, None)
+
+            future = self._executor.submit(_run_flush)
+            in_flight = _InFlightFlush(future)
+            slot[0] = in_flight
+            self._pending[key] = in_flight
+            return in_flight
+
+
+_TRACE_FLUSH_DISPATCHER = _OtelFlushDispatcher("trace")
+_LOG_FLUSH_DISPATCHER = _OtelFlushDispatcher("log")
+
+
+def _warn_flush_timeout(clamped_timeout: float) -> None:
+    """Logs a rate-limited warning when an OTel force_flush wait times out."""
+    # pylint: disable=global-statement
+    global _LAST_FLUSH_TIMEOUT_WARN_TIME
+    with _FLUSH_TIMEOUT_WARN_LOCK:
+        now = time.monotonic()
+        if (
+            now - _LAST_FLUSH_TIMEOUT_WARN_TIME
+            < _OTEL_FLUSH_TIMEOUT_WARN_INTERVAL_SECONDS
+        ):
+            return
+        _LAST_FLUSH_TIMEOUT_WARN_TIME = now
+    _warn(
+        f"Timed out waiting {clamped_timeout:g}s for OpenTelemetry"
+        " force_flush; continuing response stream while background flush"
+        " finishes."
+    )
+
+
 async def _force_flush_otel(tracing_enabled: bool, logging_enabled: bool):
+    if not tracing_enabled and not logging_enabled:
+        return None
+
+    timeout_seconds = _get_otel_flush_timeout_seconds()
+    if timeout_seconds == 0:
+        return None
+
     try:
         import opentelemetry.trace
         import opentelemetry._logs
     except (ImportError, AttributeError):
         _warn(
-            "Could not force flush telemetry data. opentelemetry-api is not installed. Please call  'pip install google-cloud-aiplatform[agent_engines]'."
+            "Could not force flush telemetry data. opentelemetry-api is not"
+            " installed. Please call  'pip install"
+            " google-cloud-aiplatform[agent_engines]'."
         )
         return None
 
@@ -803,23 +1110,529 @@ async def _force_flush_otel(tracing_enabled: bool, logging_enabled: bool):
         import opentelemetry.sdk._logs
     except (ImportError, AttributeError):
         _warn(
-            "Could not force flush telemetry data. opentelemetry-sdk is not installed. Please call  'pip install google-cloud-aiplatform[agent_engines]'."
+            "Could not force flush telemetry data. opentelemetry-sdk is not"
+            " installed. Please call  'pip install"
+            " google-cloud-aiplatform[agent_engines]'."
         )
         return None
 
-    coros: List[Awaitable[bool]] = []
+    waiters: List[Awaitable[Any]] = []
 
     if tracing_enabled:
         tracer_provider = opentelemetry.trace.get_tracer_provider()
         if isinstance(tracer_provider, opentelemetry.sdk.trace.TracerProvider):
-            coros.append(asyncio.to_thread(tracer_provider.force_flush))
+            try:
+                waiters.append(
+                    _TRACE_FLUSH_DISPATCHER.submit(tracer_provider).add_waiter()
+                )
+            except RuntimeError as exc:
+                _warn(
+                    "Failed to schedule trace telemetry force_flush:"
+                    f" {type(exc).__name__}"
+                )
 
     if logging_enabled:
         logger_provider = opentelemetry._logs.get_logger_provider()
         if isinstance(logger_provider, opentelemetry.sdk._logs.LoggerProvider):
-            coros.append(asyncio.to_thread(logger_provider.force_flush))
+            try:
+                waiters.append(
+                    _LOG_FLUSH_DISPATCHER.submit(logger_provider).add_waiter()
+                )
+            except RuntimeError as exc:
+                _warn(
+                    "Failed to schedule log telemetry force_flush:"
+                    f" {type(exc).__name__}"
+                )
 
-    await asyncio.gather(*coros, return_exceptions=True)
+    if not waiters:
+        return None
+
+    flush_gather = asyncio.gather(*waiters, return_exceptions=True)
+    if timeout_seconds is None:
+        await flush_gather
+        return None
+
+    clamped_timeout = min(timeout_seconds, _MAX_FLUSH_TIMEOUT_SECONDS)
+    try:
+        await asyncio.wait_for(flush_gather, timeout=clamped_timeout)
+    except asyncio.TimeoutError:
+        _warn_flush_timeout(clamped_timeout)
+
+
+def _normalize_otlp_endpoint(endpoint: str) -> str:
+    """Normalizes an OTLP endpoint URL for duplicate-endpoint comparison."""
+    stripped = endpoint.strip()
+    parts = re.split(r"([?#])", stripped, maxsplit=1)
+    canonical_raw = parts[0].replace("\\", "/") + "".join(parts[1:])
+    try:
+        parsed = urllib.parse.urlsplit(canonical_raw)
+        port = parsed.port
+    except ValueError:
+        return stripped.rstrip("/")
+    if not parsed.scheme or not parsed.hostname:
+        return stripped.rstrip("/")
+    scheme = parsed.scheme.lower()
+    host = parsed.hostname.lower().rstrip(".")
+    if not host:
+        return stripped.rstrip("/")
+    if ":" in host:
+        host = f"[{host}]"
+    default_port = 443 if scheme == "https" else (80 if scheme == "http" else 0)
+    if port is not None and port != default_port:
+        host_port = f"{host}:{port}"
+    else:
+        host_port = host
+    if "@" in parsed.netloc:
+        userinfo = parsed.netloc.rsplit("@", 1)[0] + "@"
+    else:
+        userinfo = ""
+    path = posixpath.normpath(parsed.path) if parsed.path else ""
+    if path.startswith("//"):
+        path = "/" + path.lstrip("/")
+    normalized_path = "" if path in ("", ".", "/") else path.rstrip("/")
+    return urllib.parse.urlunsplit(
+        (
+            scheme,
+            f"{userinfo}{host_port}",
+            normalized_path,
+            parsed.query,
+            parsed.fragment,
+        )
+    )
+
+
+def _redact_endpoint_for_log(endpoint: str) -> str:
+    """Returns ``scheme://host[:port]`` with credentials and path removed."""
+    stripped = endpoint.strip()
+    prefix = re.split(r"[?#]", stripped, maxsplit=1)[0]
+    if "\\" in prefix or any(
+        ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in stripped
+    ):
+        return "<invalid-endpoint>"
+    try:
+        parsed = urllib.parse.urlsplit(prefix)
+        port = parsed.port
+    except ValueError:
+        return "<invalid-endpoint>"
+    if any(ch.isspace() for ch in parsed.netloc):
+        return "<invalid-endpoint>"
+    scheme = parsed.scheme.lower()
+    host = parsed.hostname.lower() if parsed.hostname else ""
+    if scheme not in ("http", "https") or not host or ";" in host:
+        return "<invalid-endpoint>"
+    if ":" in host:
+        host = f"[{host}]"
+    netloc = f"{host}:{port}" if port is not None else host
+    return f"{scheme}://{netloc}"
+
+
+def _is_loopback_host(host: str) -> bool:
+    """Returns True if ``host`` is a loopback hostname or IP address."""
+    normalized = host.strip().lower()
+    if normalized == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
+
+
+def _resolve_custom_otlp_endpoint(
+    managed_endpoint: str,
+    signal_env_var: str,
+    default_path: str,
+) -> Optional[str]:
+    """Resolves a non-managed OTLP endpoint from env vars, or None.
+
+    Args:
+        managed_endpoint: The managed telemetry endpoint for this signal.
+        signal_env_var: Signal-specific OTLP endpoint env var name.
+        default_path: Signal path appended to ``OTEL_EXPORTER_OTLP_ENDPOINT``.
+
+    Returns:
+        The resolved custom endpoint URL, or ``None`` if unset, blank, or
+        matching a managed telemetry endpoint.
+    """
+    signal_endpoint = os.getenv(signal_env_var, "").strip()
+    if signal_endpoint:
+        effective = signal_endpoint
+    else:
+        base_endpoint = os.getenv(_OTEL_ENDPOINT_ENV_VAR, "").strip()
+        if not base_endpoint:
+            return None
+        if any(ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F for ch in base_endpoint):
+            effective = base_endpoint
+        else:
+            try:
+                parsed = urllib.parse.urlsplit(base_endpoint)
+            except ValueError:
+                effective = base_endpoint
+            else:
+                path = f"{parsed.path.rstrip('/')}/{default_path.lstrip('/')}"
+                effective = urllib.parse.urlunsplit(
+                    (
+                        parsed.scheme,
+                        parsed.netloc,
+                        path,
+                        parsed.query,
+                        parsed.fragment,
+                    )
+                )
+
+    managed_endpoints = {_normalize_otlp_endpoint(managed_endpoint)}
+    for ep in _MANAGED_TELEMETRY_ENDPOINTS:
+        managed_endpoints.add(_normalize_otlp_endpoint(ep))
+    if _normalize_otlp_endpoint(effective) in managed_endpoints:
+        return None
+    return effective
+
+
+def _has_custom_otlp_endpoint(
+    traces_endpoint: str = _DEFAULT_TELEMETRY_ENDPOINT,
+    logs_endpoint: str = _DEFAULT_TELEMETRY_LOGS_ENDPOINT,
+) -> bool:
+    """Returns True if any non-managed OTLP endpoint env var is configured."""
+    return (
+        _resolve_custom_otlp_endpoint(
+            traces_endpoint,
+            _OTEL_TRACES_ENDPOINT_ENV_VAR,
+            "v1/traces",
+        )
+        is not None
+        or _resolve_custom_otlp_endpoint(
+            logs_endpoint,
+            _OTEL_LOGS_ENDPOINT_ENV_VAR,
+            "v1/logs",
+        )
+        is not None
+        or bool(os.getenv(_OTEL_METRICS_ENDPOINT_ENV_VAR, "").strip())
+    )
+
+
+def _resolve_extra_otlp_traces_endpoint(
+    managed_endpoint: str,
+) -> Optional[str]:
+    """Returns the effective extra OTLP traces endpoint, or None if inactive.
+
+    Checks ``OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`` first, then falls back to
+    ``OTEL_EXPORTER_OTLP_ENDPOINT`` (appending ``/v1/traces`` per the OTLP/HTTP
+    specification). Honors ``OTEL_TRACES_EXPORTER`` when explicitly set
+    (requiring ``otlp`` or ``otlp_proto_http``), validates ``http``/``https``
+    scheme and hostname, and skips duplicates of the managed Cloud Trace
+    endpoint or unsupported OTLP protocols.
+
+    Args:
+        managed_endpoint: The Cloud Trace endpoint configured for the default
+            exporter.
+
+    Returns:
+        The resolved extra OTLP traces endpoint URL, or ``None`` if no extra
+        exporter should be added.
+    """
+    effective = _resolve_custom_otlp_endpoint(
+        managed_endpoint,
+        _OTEL_TRACES_ENDPOINT_ENV_VAR,
+        "v1/traces",
+    )
+    if not effective:
+        return None
+    raw_exporters = os.getenv(_OTEL_TRACES_EXPORTER_ENV_VAR, "").strip()
+    explicit_http_exporter = False
+    if raw_exporters:
+        exporters = {
+            item.strip().lower() for item in raw_exporters.split(",") if item.strip()
+        }
+        if "otlp_proto_http" in exporters:
+            explicit_http_exporter = True
+        elif "otlp" not in exporters:
+            return None
+    if not explicit_http_exporter:
+        traces_proto = os.getenv(_OTEL_TRACES_PROTOCOL_ENV_VAR, "").strip()
+        base_proto = os.getenv(_OTEL_PROTOCOL_ENV_VAR, "").strip()
+        proto_var = (
+            _OTEL_TRACES_PROTOCOL_ENV_VAR if traces_proto else _OTEL_PROTOCOL_ENV_VAR
+        )
+        raw_proto = traces_proto or base_proto
+        protocol = raw_proto.lower()
+        if protocol and protocol != "http/protobuf":
+            _warn_once_invalid_env(
+                proto_var,
+                raw_proto,
+                "only 'http/protobuf' is supported for extra OTLP trace"
+                " export; ignoring extra OTLP trace endpoint.",
+            )
+            return None
+    if _redact_endpoint_for_log(effective) == "<invalid-endpoint>":
+        _warn(
+            "Ignoring extra OTLP trace endpoint because URL is invalid or"
+            " uses an unsupported scheme (expected http or https)."
+        )
+        return None
+    return effective
+
+
+def _managed_otlp_tuning_kwargs(isolate_tuning: bool) -> Dict[str, Any]:
+    """Returns explicit timeout/compression kwargs when custom OTLP is set."""
+    if not isolate_tuning:
+        return {}
+    kwargs: Dict[str, Any] = {
+        "timeout": _DEFAULT_MANAGED_OTLP_TIMEOUT_SECONDS,
+    }
+    try:
+        # pylint: disable=g-import-not-at-top
+        import opentelemetry.exporter.otlp.proto.http as otlp_http
+
+        kwargs["compression"] = otlp_http.Compression.NoCompression
+    except (ImportError, AttributeError):
+        pass
+    return kwargs
+
+
+def _managed_otlp_transport_kwargs(
+    exporter_cls: Any,
+    session: Any,
+) -> Dict[str, Any]:
+    """Returns explicit ``_transport`` kwargs when supported by the exporter."""
+    if not isinstance(exporter_cls, type):
+        return {}
+    try:
+        params = inspect.signature(exporter_cls.__init__).parameters
+    except (TypeError, ValueError):
+        return {}
+    if "_transport" not in params:
+        return {}
+    try:
+        # pylint: disable=g-import-not-at-top
+        from opentelemetry.exporter.http.transport._requests import (
+            RequestsHTTPTransport,
+        )
+    except (ImportError, AttributeError):
+        return {}
+    verify = getattr(session, "verify", True)
+    return {"_transport": RequestsHTTPTransport(verify=verify, session=session)}
+
+
+@contextlib.contextmanager
+def _isolated_managed_otlp_env(headers_only: bool = False):
+    """Temporarily hides OTLP header (and fallback transport) env vars.
+
+    When the installed OTel exporter accepts an explicit ``_transport``
+    wrapping ``AuthorizedSession``, pass ``headers_only=True`` so only header
+    env vars are masked; otherwise also mask TLS and HTTP credential-provider
+    env vars. Because ``os.environ`` is process-global, unrelated threads or
+    concurrent ``subprocess.Popen()`` calls may briefly observe masked keys as
+    unset during exporter construction.
+
+    Args:
+        headers_only: When True, mask only OTLP header env vars.
+
+    Yields:
+        Control while the managed OTLP exporter is constructed.
+    """
+    keys = (
+        _MANAGED_OTLP_HEADER_ENV_VARS
+        if headers_only
+        else _MANAGED_OTLP_HEADER_ENV_VARS + _MANAGED_OTLP_TRANSPORT_ENV_VARS
+    )
+    with _OTLP_ENV_LOCK:
+        saved: Dict[str, str] = {}
+        for key in keys:
+            if key in os.environ:
+                saved[key] = os.environ.pop(key)
+        try:
+            yield
+        finally:
+            for key, value in saved.items():
+                os.environ.setdefault(key, value)
+
+
+def _disable_exporter_trust_env(exporter: Any) -> bool:
+    """Disables ``requests.Session.trust_env`` on an OTLP HTTP exporter.
+
+    Prevents ``HTTP_PROXY``/``ALL_PROXY`` and ``~/.netrc`` from redirecting or
+    attaching ambient credentials to plaintext ``http://`` OTLP exports while
+    preserving any credential-provider session loaded by OpenTelemetry.
+
+    Args:
+        exporter: An ``OTLPSpanExporter`` instance.
+
+    Returns:
+        ``True`` if at least one underlying ``requests.Session`` was found and
+        updated with ``trust_env = False``, ``False`` otherwise.
+    """
+    # pylint: disable=g-import-not-at-top,protected-access
+    import requests
+
+    client = getattr(exporter, "_client", None)
+    transport = getattr(client, "_transport", None)
+    sessions = (
+        getattr(exporter, "_session", None),
+        getattr(transport, "_session", None),
+    )
+    updated = False
+    for session in sessions:
+        if isinstance(session, requests.Session):
+            session.trust_env = False
+            updated = True
+    return updated
+
+
+class _OtlpErrorRedactionFilter(logging.Filter):
+    """Replaces Exception log args with class names to avoid URL leaks."""
+
+    _adk_otlp_error_redaction_filter = True
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, BaseException):
+            record.msg = type(record.msg).__name__
+        if isinstance(record.args, tuple):
+            record.args = tuple(
+                type(arg).__name__ if isinstance(arg, BaseException) else arg
+                for arg in record.args
+            )
+        elif isinstance(record.args, dict):
+            record.args = {
+                k: type(v).__name__ if isinstance(v, BaseException) else v
+                for k, v in record.args.items()
+            }
+        return True
+
+
+def _install_otlp_error_redaction_filter(exporter: Any) -> None:
+    """Installs an idempotent exception-redaction filter on the OTLP logger."""
+    # pylint: disable=protected-access
+    client = getattr(exporter, "_client", None)
+    logger = getattr(client, "_logger", None)
+    if not isinstance(logger, logging.Logger):
+        module_name = getattr(type(exporter), "__module__", "")
+        if not module_name.startswith("opentelemetry."):
+            return
+        logger = logging.getLogger(module_name)
+    with _OTLP_ENV_LOCK:
+        if not any(
+            getattr(existing, "_adk_otlp_error_redaction_filter", False)
+            for existing in logger.filters
+        ):
+            logger.addFilter(_OtlpErrorRedactionFilter())
+
+
+def _maybe_add_extra_otlp_span_processor(
+    tracer_provider: Any,
+    managed_endpoint: str,
+) -> None:
+    """Registers an additional OTLP BatchSpanProcessor when configured via env.
+
+    Allows users to tee spans to a custom OTLP collector or APM alongside the
+    managed Cloud Trace exporter by setting ``OTEL_EXPORTER_OTLP_ENDPOINT`` or
+    ``OTEL_EXPORTER_OTLP_TRACES_ENDPOINT``. The additional exporter uses
+    standard OpenTelemetry environment configuration (without Google ADC
+    ``AuthorizedSession``) so credentials are not sent to third-party
+    endpoints, and initialization errors are logged without disrupting the
+    managed Cloud Trace exporter.
+
+    Args:
+        tracer_provider: The active OpenTelemetry ``TracerProvider``.
+        managed_endpoint: The Cloud Trace endpoint configured for the default
+            exporter.
+    """
+    extra_endpoint = _resolve_extra_otlp_traces_endpoint(managed_endpoint)
+    if not extra_endpoint:
+        return
+    safe_endpoint = _redact_endpoint_for_log(extra_endpoint)
+    parsed_safe = urllib.parse.urlsplit(safe_endpoint)
+    is_insecure_non_loopback_http = (
+        parsed_safe.scheme == "http"
+        and not _is_loopback_host(parsed_safe.hostname or "")
+    )
+    if is_insecure_non_loopback_http:
+        allow_insecure = (
+            os.getenv(_ALLOW_INSECURE_OTLP_HTTP_ENV_VAR, "").strip().lower() == "true"
+        )
+        if not allow_insecure:
+            _warn(
+                "Skipping additional OTLP trace exporter for"
+                f" {safe_endpoint!r}: plaintext HTTP to a non-loopback host"
+                " requires HTTPS by default. Set"
+                f" {_ALLOW_INSECURE_OTLP_HTTP_ENV_VAR}=true to allow"
+                " unauthenticated plaintext HTTP."
+            )
+            return
+        parsed_raw = urllib.parse.urlsplit(extra_endpoint.strip())
+        if "@" in parsed_raw.netloc:
+            _warn(
+                "Skipping additional OTLP trace exporter for"
+                f" {safe_endpoint!r}: refusing to send OTLP credentials or"
+                " custom headers over plaintext HTTP to a non-loopback host."
+            )
+            return
+
+    extra_exporter = None
+    extra_processor = None
+    try:
+        # pylint: disable=g-import-not-at-top
+        import opentelemetry.exporter.otlp.proto.http.trace_exporter
+        import opentelemetry.sdk.trace.export
+
+        otlp_trace_exporter = opentelemetry.exporter.otlp.proto.http.trace_exporter
+        skip_for_auth_env = False
+        with _OTLP_ENV_LOCK:
+            if is_insecure_non_loopback_http and any(
+                os.getenv(env_var, "").strip()
+                for env_var in (
+                    "OTEL_EXPORTER_OTLP_TRACES_HEADERS",
+                    "OTEL_EXPORTER_OTLP_HEADERS",
+                    "OTEL_PYTHON_EXPORTER_OTLP_HTTP_TRACES_CREDENTIAL_PROVIDER",
+                    "OTEL_PYTHON_EXPORTER_OTLP_HTTP_CREDENTIAL_PROVIDER",
+                )
+            ):
+                skip_for_auth_env = True
+            else:
+                extra_exporter = otlp_trace_exporter.OTLPSpanExporter(
+                    endpoint=extra_endpoint,
+                )
+        if skip_for_auth_env:
+            _warn(
+                "Skipping additional OTLP trace exporter for"
+                f" {safe_endpoint!r}: refusing to send OTLP credentials or"
+                " custom headers over plaintext HTTP to a non-loopback host."
+            )
+            return
+        if parsed_safe.scheme == "http":
+            if not _disable_exporter_trust_env(extra_exporter):
+                shutdown = getattr(extra_exporter, "shutdown", None)
+                if callable(shutdown):
+                    with contextlib.suppress(Exception):
+                        shutdown()
+                _warn(
+                    "Skipping additional OTLP trace exporter for"
+                    f" {safe_endpoint!r}: unable to disable requests"
+                    " environment proxy/netrc lookup on plaintext HTTP"
+                    " exporter."
+                )
+                return
+        _install_otlp_error_redaction_filter(extra_exporter)
+        if is_insecure_non_loopback_http:
+            _warn(
+                "Additional OTLP trace exporter uses plaintext HTTP to"
+                f" non-loopback host {safe_endpoint!r}; consider using HTTPS."
+            )
+        extra_processor = opentelemetry.sdk.trace.export.BatchSpanProcessor(
+            span_exporter=extra_exporter
+        )
+        tracer_provider.add_span_processor(extra_processor)
+    except Exception as exc:  # pylint: disable=broad-exception-caught
+        resource = extra_processor if extra_processor is not None else extra_exporter
+        shutdown = getattr(resource, "shutdown", None)
+        if callable(shutdown):
+            with contextlib.suppress(Exception):
+                shutdown()
+        _warn(
+            "Failed to configure additional OTLP trace exporter for"
+            f" {safe_endpoint!r}: {type(exc).__name__}"
+        )
+        return
+
+    _info(f"Configured additional OTLP trace exporter for {safe_endpoint!r}.")
 
 
 def _default_instrumentor_builder(
@@ -917,13 +1730,20 @@ def _default_instrumentor_builder(
         else:
             endpoint = _DEFAULT_TELEMETRY_ENDPOINT
 
-        span_exporter = (
-            opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter(
+        isolate_otlp = _has_custom_otlp_endpoint(traces_endpoint=endpoint)
+        span_exporter_cls = (
+            opentelemetry.exporter.otlp.proto.http.trace_exporter.OTLPSpanExporter
+        )
+        managed_kwargs = _managed_otlp_tuning_kwargs(isolate_otlp)
+        transport_kwargs = _managed_otlp_transport_kwargs(span_exporter_cls, session)
+        managed_kwargs.update(transport_kwargs)
+        with _isolated_managed_otlp_env(headers_only=bool(transport_kwargs)):
+            span_exporter = span_exporter_cls(
                 session=session,
                 endpoint=endpoint,
                 headers={"User-Agent": user_agent},
+                **managed_kwargs,
             )
-        )
         span_processor = _gcp_batch_span_processor(span_exporter)
         tracer_provider = opentelemetry.trace.get_tracer_provider()
         span_limits = _default_span_limits()
@@ -963,6 +1783,7 @@ def _default_instrumentor_builder(
             opentelemetry.sdk.trace.SynchronousMultiSpanProcessor(),
         )
         tracer_provider.add_span_processor(span_processor)
+        _maybe_add_extra_otlp_span_processor(tracer_provider, endpoint)
 
     if enable_logging:
         try:
@@ -995,13 +1816,25 @@ def _default_instrumentor_builder(
         logger_provider = opentelemetry.sdk._logs.LoggerProvider(
             resource=_create_otel_resource(project_id)
         )
+        isolate_logs_otlp = _has_custom_otlp_endpoint(logs_endpoint=endpoint)
+        # pylint: disable=protected-access
+        log_exporter_cls = (
+            opentelemetry.exporter.otlp.proto.http._log_exporter.OTLPLogExporter
+        )
+        # pylint: enable=protected-access
+        managed_log_kwargs = _managed_otlp_tuning_kwargs(isolate_logs_otlp)
+        log_transport_kwargs = _managed_otlp_transport_kwargs(log_exporter_cls, session)
+        managed_log_kwargs.update(log_transport_kwargs)
+        with _isolated_managed_otlp_env(headers_only=bool(log_transport_kwargs)):
+            log_exporter = log_exporter_cls(
+                session=session,
+                endpoint=endpoint,
+                headers={"User-Agent": _get_user_agent()},
+                **managed_log_kwargs,
+            )
         logger_provider.add_log_record_processor(
             _gcp_batch_log_record_processor(
-                opentelemetry.exporter.otlp.proto.http._log_exporter.OTLPLogExporter(
-                    session=session,
-                    endpoint=endpoint,
-                    headers={"User-Agent": _get_user_agent()},
-                ),
+                log_exporter,
                 project_id,
             )
         )
