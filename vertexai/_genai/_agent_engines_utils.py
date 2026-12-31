@@ -318,7 +318,7 @@ else:
     try:
         from google.adk.agents import BaseAgent
 
-        ADKAgent: Optional[TypeAlias] = BaseAgent
+        ADKAgent: Any = BaseAgent
     except (ImportError, AttributeError):
         ADKAgent = None  # type: ignore[no-redef]
 
