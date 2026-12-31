@@ -105,10 +105,10 @@ class EvalDatasetLoader:
             return df.to_dict(orient="records")
         else:
             if file_type == "jsonl":
-                df = pd.read_json(filepath, lines=True)
+                df = pd.read_json(filepath, lines=True, dtype=False)
                 return df.to_dict(orient="records")
             elif file_type == "csv":
-                df = pd.read_csv(filepath, encoding="utf-8")
+                df = pd.read_csv(filepath, encoding="utf-8", dtype=str)
                 return df.to_dict(orient="records")
             else:
                 raise ValueError(
