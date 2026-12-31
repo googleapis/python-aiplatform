@@ -18,7 +18,7 @@
 import functools
 import json
 import logging
-from typing import Any, AsyncIterator, Iterator, Optional, Union
+from typing import Any, AsyncIterator, Awaitable, Iterator, Optional, Union
 from urllib.parse import urlencode
 
 from google.genai import _api_module
@@ -524,6 +524,58 @@ class RuntimeRevisions(_api_module.BaseModule):
         self._api_client._verify_response(return_value)
         return return_value
 
+    def _stream_query(
+        self,
+        *,
+        name: str,
+        config: Optional[types.QueryRuntimeRevisionConfigOrDict] = None,
+    ) -> Iterator[Any]:
+        """
+        Streams the response of the agent runtime revision.
+        """
+
+        parameter_model = types._QueryRuntimeRevisionRequestParameters(
+            name=name,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _QueryRuntimeRevisionRequestParameters_to_vertex(
+                parameter_model
+            )
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "{name}:streamQuery?alt=sse".format_map(request_url_dict)
+            else:
+                path = "{name}:streamQuery?alt=sse"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        for response in self._api_client.request_streamed(
+            "post", path, request_dict, http_options
+        ):
+
+            yield response
+
     def get(
         self,
         *,
@@ -643,79 +695,6 @@ class RuntimeRevisions(_api_module.BaseModule):
                 _runtimes_utils._FAILED_TO_REGISTER_API_METHODS_WARNING_TEMPLATE, e
             )
         return runtime_revision
-
-    def _stream_query(
-        self,
-        *,
-        name: str,
-        config: Optional[types.QueryRuntimeRevisionConfigOrDict] = None,
-    ) -> Iterator[Any]:
-        """Streams the response of the agent runtime."""
-        parameter_model = types._QueryRuntimeRevisionRequestParameters(
-            name=name,
-            config=config,
-        )
-        request_dict = _QueryRuntimeRevisionRequestParameters_to_vertex(parameter_model)
-        request_url_dict = request_dict.get("_url")
-        if request_url_dict:
-            path = "{name}:streamQuery?alt=sse".format_map(request_url_dict)
-        else:
-            path = "{name}:streamQuery?alt=sse"
-        query_params = request_dict.get("_query")
-        if query_params:
-            path = f"{path}?{urlencode(query_params)}"
-        # TODO: remove the hack that pops config.
-        request_dict.pop("config", None)
-        http_options = None
-        if (
-            parameter_model.config is not None
-            and parameter_model.config.http_options is not None
-        ):
-            http_options = parameter_model.config.http_options
-
-        request_dict = _common.convert_to_dict(request_dict)
-        request_dict = _common.encode_unserializable_types(request_dict)
-        for response in self._api_client.request_streamed(
-            "post", path, request_dict, http_options
-        ):
-            yield response
-
-    async def _async_stream_query(
-        self,
-        *,
-        name: str,
-        config: Optional[types.QueryRuntimeRevisionConfigOrDict] = None,
-    ) -> AsyncIterator[Any]:
-        """Streams the response of the agent runtime."""
-        parameter_model = types._QueryRuntimeRevisionRequestParameters(
-            name=name,
-            config=config,
-        )
-        request_dict = _QueryRuntimeRevisionRequestParameters_to_vertex(parameter_model)
-        request_url_dict = request_dict.get("_url")
-        if request_url_dict:
-            path = "{name}:streamQuery?alt=sse".format_map(request_url_dict)
-        else:
-            path = "{name}:streamQuery?alt=sse"
-        query_params = request_dict.get("_query")
-        if query_params:
-            path = f"{path}?{urlencode(query_params)}"
-        # TODO: remove the hack that pops config.
-        request_dict.pop("config", None)
-        http_options = None
-        if (
-            parameter_model.config is not None
-            and parameter_model.config.http_options is not None
-        ):
-            http_options = parameter_model.config.http_options
-
-        request_dict = _common.convert_to_dict(request_dict)
-        request_dict = _common.encode_unserializable_types(request_dict)
-        async_iterator = await self._api_client.async_request_streamed(
-            "post", path, request_dict, http_options
-        )
-        async for response in async_iterator:
-            yield response
 
 
 class AsyncRuntimeRevisions(_api_module.BaseModule):
@@ -1117,6 +1096,63 @@ class AsyncRuntimeRevisions(_api_module.BaseModule):
 
         self._api_client._verify_response(return_value)
         return return_value
+
+    async def _stream_query(
+        self,
+        *,
+        name: str,
+        config: Optional[types.QueryRuntimeRevisionConfigOrDict] = None,
+    ) -> Awaitable[AsyncIterator[Any]]:
+        """
+        Streams the response of the agent runtime revision asynchronously.
+        """
+
+        parameter_model = types._QueryRuntimeRevisionRequestParameters(
+            name=name,
+            config=config,
+        )
+
+        request_url_dict: Optional[dict[str, str]]
+        if not self._api_client.vertexai:
+            raise ValueError(
+                "This method is only supported in Gemini Enterprise Agent Platform mode, not in Gemini Developer API mode."
+            )
+        else:
+            request_dict = _QueryRuntimeRevisionRequestParameters_to_vertex(
+                parameter_model
+            )
+            request_url_dict = request_dict.get("_url")
+            if request_url_dict:
+                path = "{name}:streamQuery?alt=sse".format_map(request_url_dict)
+            else:
+                path = "{name}:streamQuery?alt=sse"
+
+        query_params = request_dict.get("_query")
+        if query_params:
+            path = f"{path}?{urlencode(query_params)}"
+        # TODO: remove the hack that pops config.
+        request_dict.pop("config", None)
+
+        http_options: Optional[types.HttpOptions] = None
+        if (
+            parameter_model.config is not None
+            and parameter_model.config.http_options is not None
+        ):
+            http_options = parameter_model.config.http_options
+
+        request_dict = _common.convert_to_dict(request_dict)
+        request_dict = _common.encode_unserializable_types(request_dict)
+
+        response_stream = await self._api_client.async_request_streamed(
+            "post", path, request_dict, http_options
+        )
+
+        async def async_generator():  # type: ignore[no-untyped-def]
+            async for response in response_stream:
+
+                yield response
+
+        return async_generator()  # type: ignore[no-untyped-call, no-any-return]
 
     async def get(
         self,

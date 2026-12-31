@@ -2973,7 +2973,6 @@ class AgentEngines(_api_module.BaseModule):
         ):
             yield response
 
-    # TODO: b/436704146 - Replace with generated methods
     # TODO: b/437129724 - Add replay test for async stream query
     async def _async_stream_query(
         self,

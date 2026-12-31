@@ -30,8 +30,11 @@ from google.cloud.aiplatform import initializer
 from agentplatform._genai import _runtimes_utils
 from agentplatform._genai import runtime_revisions
 from agentplatform._genai import types as _genai_types
+from google.genai import errors as genai_errors
 from google.genai import types as genai_types
 import pytest
+
+_UNSET_HTTP_OPTIONS = object()
 
 
 _TEST_AGENT_FRAMEWORK = "google-adk"
@@ -1063,10 +1066,161 @@ class TestRuntimeRevisions:
                 None,
             )
 
-    def test_query_runtime_stream(self):
+    @pytest.mark.parametrize(
+        "http_options_arg, expected_http_options",
+        [
+            (_UNSET_HTTP_OPTIONS, None),
+            (
+                genai_types.HttpOptions(headers={"x-my-header": "my-value"}),
+                genai_types.HttpOptions(headers={"x-my-header": "my-value"}),
+            ),
+            (
+                {"headers": {"x-my-header": "my-value"}},
+                genai_types.HttpOptions(headers={"x-my-header": "my-value"}),
+            ),
+        ],
+        ids=["default", "http_options_instance", "http_options_dict"],
+    )
+    def test_query_runtime_stream(
+        self,
+        http_options_arg,
+        expected_http_options,
+    ):
+        kwargs = {"query": _TEST_QUERY_PROMPT}
+        if http_options_arg is not _UNSET_HTTP_OPTIONS:
+            kwargs["http_options"] = http_options_arg
+        revision_name = _TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME
         with mock.patch.object(
             self.client.runtimes.revisions._api_client, "request_streamed"
         ) as request_mock:
+            agent = self.client.runtimes.revisions._register_api_methods(
+                runtime_revision=_genai_types.RuntimeRevision(
+                    api_client=self.client.runtimes.revisions,
+                    api_resource=_genai_types.ReasoningEngineRuntimeRevision(
+                        name=revision_name,
+                        spec=_genai_types.ReasoningEngineSpec(
+                            class_methods=[
+                                _TEST_AGENT_ENGINE_CLASS_METHOD_STREAM_QUERY,
+                            ]
+                        ),
+                    ),
+                )
+            )
+            list(agent.stream_query(**kwargs))
+            request_mock.assert_called_with(
+                "post",
+                f"{revision_name}:streamQuery?alt=sse",
+                {
+                    "_url": {"name": revision_name},
+                    "classMethod": "stream_query",
+                    "input": {"query": _TEST_QUERY_PROMPT},
+                },
+                expected_http_options,
+            )
+
+    @pytest.mark.parametrize(
+        "http_options_arg, expected_http_options",
+        [
+            (_UNSET_HTTP_OPTIONS, None),
+            (
+                genai_types.HttpOptions(headers={"x-my-header": "my-value"}),
+                genai_types.HttpOptions(headers={"x-my-header": "my-value"}),
+            ),
+            (
+                {"headers": {"x-my-header": "my-value"}},
+                genai_types.HttpOptions(headers={"x-my-header": "my-value"}),
+            ),
+        ],
+        ids=["default", "http_options_instance", "http_options_dict"],
+    )
+    def test_query_runtime_async_stream(
+        self,
+        http_options_arg,
+        expected_http_options,
+    ):
+        kwargs = {"query": _TEST_QUERY_PROMPT}
+        if http_options_arg is not _UNSET_HTTP_OPTIONS:
+            kwargs["http_options"] = http_options_arg
+        revision_name = _TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME
+
+        async def mock_async_generator():
+            body = b'data: {"output": "CHUNK"}\n\n'
+            yield genai_types.HttpResponse(body=body)
+
+        with mock.patch.object(
+            self.client.runtimes.revisions._api_client,
+            "async_request_streamed",
+        ) as request_mock:
+            request_mock.return_value = mock_async_generator()
+            agent = self.client.runtimes.revisions._register_api_methods(
+                runtime_revision=_genai_types.RuntimeRevision(
+                    api_async_client=runtime_revisions.AsyncRuntimeRevisions(
+                        api_client_=self.client.runtimes.revisions._api_client
+                    ),
+                    api_resource=_genai_types.ReasoningEngineRuntimeRevision(
+                        name=revision_name,
+                        spec=_genai_types.ReasoningEngineSpec(
+                            class_methods=[
+                                _TEST_AGENT_ENGINE_CLASS_METHOD_ASYNC_STREAM_QUERY,
+                            ]
+                        ),
+                    ),
+                )
+            )
+
+            async def consume():
+                stream = agent.async_stream_query(**kwargs)
+                return [chunk async for chunk in stream]
+
+            responses = asyncio.run(consume())
+            assert responses == [{"output": "CHUNK"}]
+            request_mock.assert_called_with(
+                "post",
+                f"{revision_name}:streamQuery?alt=sse",
+                {
+                    "_url": {"name": revision_name},
+                    "classMethod": "async_stream_query",
+                    "input": {"query": _TEST_QUERY_PROMPT},
+                },
+                expected_http_options,
+            )
+
+    def test_query_runtime_async_stream_missing_api_async_client(self):
+        agent = self.client.runtimes.revisions._register_api_methods(
+            runtime_revision=_genai_types.RuntimeRevision(
+                api_client=self.client.runtimes.revisions,
+                api_resource=_genai_types.ReasoningEngineRuntimeRevision(
+                    name=_TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME,
+                    spec=_genai_types.ReasoningEngineSpec(
+                        class_methods=[
+                            _TEST_AGENT_ENGINE_CLASS_METHOD_ASYNC_STREAM_QUERY,
+                        ]
+                    ),
+                ),
+            )
+        )
+
+        async def consume():
+            stream = agent.async_stream_query(query=_TEST_QUERY_PROMPT)
+            return [chunk async for chunk in stream]
+
+        expected_error = "api_async_client is not initialized."
+        with pytest.raises(ValueError, match=expected_error):
+            asyncio.run(consume())
+
+    def test_query_runtime_stream_raises_on_midstream_error(self):
+        def mock_stream_generator():
+            yield genai_types.HttpResponse(body='{"output": "CHUNK"}\n')
+            yield genai_types.HttpResponse(
+                body=(
+                    '{"errorCode": "PERMISSION_DENIED",'
+                    ' "errorMessage": "Egress request is not authorized."}\n'
+                )
+            )
+
+        api_client = self.client.runtimes.revisions._api_client
+        with mock.patch.object(api_client, "request_streamed") as stream_mock:
+            stream_mock.return_value = mock_stream_generator()
             agent = self.client.runtimes.revisions._register_api_methods(
                 runtime_revision=_genai_types.RuntimeRevision(
                     api_client=self.client.runtimes.revisions,
@@ -1080,58 +1234,100 @@ class TestRuntimeRevisions:
                     ),
                 )
             )
-            list(agent.stream_query(query=_TEST_QUERY_PROMPT))
-            request_mock.assert_called_with(
-                "post",
-                f"{_TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME}:streamQuery?alt=sse",
-                {
-                    "_url": {"name": _TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME},
-                    "classMethod": "stream_query",
-                    "input": {"query": _TEST_QUERY_PROMPT},
-                },
-                None,
+            received = []
+            with pytest.raises(genai_errors.ClientError) as exc_info:
+                for chunk in agent.stream_query(query=_TEST_QUERY_PROMPT):
+                    received.append(chunk)
+            assert received == [{"output": "CHUNK"}]
+            assert exc_info.value.code == 403
+            assert exc_info.value.status == "PERMISSION_DENIED"
+            assert exc_info.value.message == "Egress request is not authorized."
+
+    def test_query_runtime_async_stream_raises_on_midstream_error(self):
+        async def mock_async_generator():
+            yield genai_types.HttpResponse(body='data: {"output": "CHUNK"}\n\n')
+            yield genai_types.HttpResponse(
+                body=(
+                    'data: {"code": 429, "message": "Quota exceeded",'
+                    ' "errorCode": "429", "errorMessage": "Quota exceeded"}\n\n'
+                )
             )
 
-    def test_query_runtime_async_stream(self):
-        async def mock_async_generator():
-            yield genai_types.HttpResponse(body=b"")
-
-        with mock.patch.object(
-            self.client.runtimes.revisions._api_client,
-            "async_request_streamed",
-        ) as request_mock:
-            request_mock.return_value = mock_async_generator()
+        api_client = self.client.runtimes.revisions._api_client
+        class_methods = [_TEST_AGENT_ENGINE_CLASS_METHOD_ASYNC_STREAM_QUERY]
+        patch_stream = mock.patch.object(api_client, "async_request_streamed")
+        with patch_stream as stream_mock:
+            stream_mock.return_value = mock_async_generator()
             agent = self.client.runtimes.revisions._register_api_methods(
                 runtime_revision=_genai_types.RuntimeRevision(
-                    api_client=self.client.runtimes.revisions,
-                    api_resource=_genai_types.ReasoningEngine(
+                    api_async_client=runtime_revisions.AsyncRuntimeRevisions(
+                        api_client_=api_client
+                    ),
+                    api_resource=_genai_types.ReasoningEngineRuntimeRevision(
                         name=_TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME,
                         spec=_genai_types.ReasoningEngineSpec(
-                            class_methods=[
-                                _TEST_AGENT_ENGINE_CLASS_METHOD_ASYNC_STREAM_QUERY,
-                            ]
+                            class_methods=class_methods
                         ),
                     ),
                 )
             )
+            received = []
 
             async def consume():
-                async for response in agent.async_stream_query(
-                    query=_TEST_QUERY_PROMPT
-                ):
-                    assert isinstance(response, genai_types.HttpResponse)
+                stream = agent.async_stream_query(query=_TEST_QUERY_PROMPT)
+                async for chunk in stream:
+                    received.append(chunk)
 
-            asyncio.run(consume())
-            request_mock.assert_called_with(
-                "post",
-                f"{_TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME}:streamQuery?alt=sse",
-                {
-                    "_url": {"name": _TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME},
-                    "classMethod": "async_stream_query",
-                    "input": {"query": _TEST_QUERY_PROMPT},
-                },
-                None,
+            with pytest.raises(genai_errors.ClientError) as exc_info:
+                asyncio.run(consume())
+            assert received == [{"output": "CHUNK"}]
+            assert exc_info.value.code == 429
+            assert exc_info.value.message == "Quota exceeded"
+
+    def test_query_runtime_stream_non_vertex_mode_raises(self):
+        agent = self.client.runtimes.revisions._register_api_methods(
+            runtime_revision=_genai_types.RuntimeRevision(
+                api_client=self.client.runtimes.revisions,
+                api_resource=_genai_types.ReasoningEngineRuntimeRevision(
+                    name=_TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME,
+                    spec=_genai_types.ReasoningEngineSpec(
+                        class_methods=[
+                            _TEST_AGENT_ENGINE_CLASS_METHOD_STREAM_QUERY,
+                        ]
+                    ),
+                ),
             )
+        )
+        api_client = self.client.runtimes.revisions._api_client
+        with mock.patch.object(api_client, "vertexai", False):
+            with pytest.raises(ValueError, match="only supported in"):
+                list(agent.stream_query(query=_TEST_QUERY_PROMPT))
+
+    def test_query_runtime_async_stream_non_vertex_mode_raises(self):
+        agent = self.client.runtimes.revisions._register_api_methods(
+            runtime_revision=_genai_types.RuntimeRevision(
+                api_async_client=runtime_revisions.AsyncRuntimeRevisions(
+                    api_client_=self.client.runtimes.revisions._api_client
+                ),
+                api_resource=_genai_types.ReasoningEngineRuntimeRevision(
+                    name=_TEST_AGENT_ENGINE_RUNTIME_REVISION_RESOURCE_NAME,
+                    spec=_genai_types.ReasoningEngineSpec(
+                        class_methods=[
+                            _TEST_AGENT_ENGINE_CLASS_METHOD_ASYNC_STREAM_QUERY,
+                        ]
+                    ),
+                ),
+            )
+        )
+
+        async def consume():
+            stream = agent.async_stream_query(query=_TEST_QUERY_PROMPT)
+            return [chunk async for chunk in stream]
+
+        api_client = self.client.runtimes.revisions._api_client
+        with mock.patch.object(api_client, "vertexai", False):
+            with pytest.raises(ValueError, match="only supported in"):
+                asyncio.run(consume())
 
 
 @pytest.mark.usefixtures("google_auth_mock")

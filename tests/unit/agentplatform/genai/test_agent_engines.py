@@ -4716,15 +4716,20 @@ class TestRuntime:
         ],
         ids=["default", "http_options_instance", "http_options_dict"],
     )
-    def test_query_runtime_async_stream(self, http_options_arg, expected_http_options):
-        """Async streaming query: forwards http_options to the HTTP layer (or None)."""
+    def test_query_runtime_async_stream(
+        self,
+        http_options_arg,
+        expected_http_options,
+    ):
+        """Async streaming query forwards http_options (or None by default)."""
         kwargs = {"query": _TEST_QUERY_PROMPT}
         if http_options_arg is not _UNSET_HTTP_OPTIONS:
             kwargs["http_options"] = http_options_arg
 
         async def mock_async_generator():
             """Fake async-streamed HTTP response generator."""
-            yield genai_types.HttpResponse(body=b"")
+            body = b'data: {"output": "CHUNK"}\n\n'
+            yield genai_types.HttpResponse(body=body)
 
         with mock.patch.object(
             self.client.runtimes._api_client, "async_request_streamed"
@@ -4732,7 +4737,9 @@ class TestRuntime:
             request_mock.return_value = mock_async_generator()
             agent = self.client.runtimes._register_api_methods(
                 runtime=_genai_types.Runtime(
-                    api_client=self.client.runtimes,
+                    api_async_client=runtimes.AsyncRuntimes(
+                        api_client_=self.client.runtimes._api_client
+                    ),
                     api_resource=_genai_types.ReasoningEngine(
                         name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
                         spec=_genai_types.ReasoningEngineSpec(
@@ -4746,10 +4753,11 @@ class TestRuntime:
 
             async def consume():
                 """Drain the async iterator."""
-                async for response in agent.async_stream_query(**kwargs):
-                    print(response)
+                stream = agent.async_stream_query(**kwargs)
+                return [chunk async for chunk in stream]
 
-            asyncio.run(consume())
+            responses = asyncio.run(consume())
+            assert responses == [{"output": "CHUNK"}]
             request_mock.assert_called_with(
                 "post",
                 f"{_TEST_AGENT_ENGINE_RESOURCE_NAME}:streamQuery?alt=sse",
@@ -4760,6 +4768,77 @@ class TestRuntime:
                 },
                 expected_http_options,
             )
+
+    def test_query_runtime_async_stream_missing_api_async_client(self):
+        """Async stream query raises when api_async_client is missing."""
+        agent = self.client.runtimes._register_api_methods(
+            runtime=_genai_types.Runtime(
+                api_client=self.client.runtimes,
+                api_resource=_genai_types.ReasoningEngine(
+                    name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                    spec=_genai_types.ReasoningEngineSpec(
+                        class_methods=[
+                            _TEST_AGENT_ENGINE_CLASS_METHOD_ASYNC_STREAM_QUERY,
+                        ]
+                    ),
+                ),
+            )
+        )
+
+        async def consume():
+            stream = agent.async_stream_query(query=_TEST_QUERY_PROMPT)
+            return [chunk async for chunk in stream]
+
+        expected_error = "api_async_client is not initialized."
+        with pytest.raises(ValueError, match=expected_error):
+            asyncio.run(consume())
+
+    def test_query_runtime_stream_non_vertex_mode_raises(self):
+        """Sync stream query rejects non-Vertex mode."""
+        agent = self.client.runtimes._register_api_methods(
+            runtime=_genai_types.Runtime(
+                api_client=self.client.runtimes,
+                api_resource=_genai_types.ReasoningEngine(
+                    name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                    spec=_genai_types.ReasoningEngineSpec(
+                        class_methods=[
+                            _TEST_AGENT_ENGINE_CLASS_METHOD_STREAM_QUERY,
+                        ]
+                    ),
+                ),
+            )
+        )
+        api_client = self.client.runtimes._api_client
+        with mock.patch.object(api_client, "vertexai", False):
+            with pytest.raises(ValueError, match="only supported in"):
+                list(agent.stream_query(query=_TEST_QUERY_PROMPT))
+
+    def test_query_runtime_async_stream_non_vertex_mode_raises(self):
+        """Async stream query rejects non-Vertex mode."""
+        agent = self.client.runtimes._register_api_methods(
+            runtime=_genai_types.Runtime(
+                api_async_client=runtimes.AsyncRuntimes(
+                    api_client_=self.client.runtimes._api_client
+                ),
+                api_resource=_genai_types.ReasoningEngine(
+                    name=_TEST_AGENT_ENGINE_RESOURCE_NAME,
+                    spec=_genai_types.ReasoningEngineSpec(
+                        class_methods=[
+                            _TEST_AGENT_ENGINE_CLASS_METHOD_ASYNC_STREAM_QUERY,
+                        ]
+                    ),
+                ),
+            )
+        )
+
+        async def consume():
+            stream = agent.async_stream_query(query=_TEST_QUERY_PROMPT)
+            return [chunk async for chunk in stream]
+
+        api_client = self.client.runtimes._api_client
+        with mock.patch.object(api_client, "vertexai", False):
+            with pytest.raises(ValueError, match="only supported in"):
+                asyncio.run(consume())
 
     @pytest.mark.parametrize(
         "test_case_name, test_class_methods_spec, want_operation_schema_api_modes",

@@ -1739,12 +1739,12 @@ def _wrap_async_stream_query_operation(
     """
 
     async def _method(self: genai_types.Runtime, **kwargs) -> AsyncIterator[Any]:  # type: ignore[no-untyped-def]
-        if not self.api_client:
-            raise ValueError("api_client is not initialized.")
+        if not self.api_async_client:
+            raise ValueError("api_async_client is not initialized.")
         if not self.api_resource:
             raise ValueError("api_resource is not initialized.")
         http_options = kwargs.pop("http_options", None)
-        async for http_response in self.api_client._async_stream_query(
+        async for http_response in await self.api_async_client._stream_query(
             name=self.api_resource.name,
             config={
                 "class_method": method_name,
