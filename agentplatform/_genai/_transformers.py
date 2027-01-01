@@ -65,9 +65,20 @@ def t_metrics(
         elif (
             metric_name and metric_name in _evals_constant.SUPPORTED_PREDEFINED_METRICS
         ):
+            metric_spec_params = getv(metric, ["metric_spec_parameters"])
+            rubric_group_name = getv(metric, ["rubric_group_name"])
+            if rubric_group_name:
+                metric_spec_params = (
+                    dict(metric_spec_params) if metric_spec_params else {}
+                )
+                if (
+                    "rubric_group_key" not in metric_spec_params
+                    and "rubricGroupKey" not in metric_spec_params
+                ):
+                    metric_spec_params["rubric_group_key"] = rubric_group_name
             predefined_spec: dict[str, Any] = {
                 "metric_spec_name": metric_name,
-                "metric_spec_parameters": metric.metric_spec_parameters,
+                "metric_spec_parameters": metric_spec_params,
             }
             step_configs = getv(metric, ["judge_model_step_configs"])
             if step_configs:

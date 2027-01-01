@@ -12892,6 +12892,85 @@ class TestJudgeModelStepConfigs:
         assert overridden_metric.judge_model_step_configs == self._STEP_CONFIGS
         assert default_again.judge_model_step_configs is None
 
+    def test_t_metrics_sends_rubric_group_name_as_rubric_group_key(self):
+        metric = agentplatform_genai_types.Metric(
+            name="general_quality_v1",
+            rubric_group_name="custom_rubrics",
+        )
+
+        payload = _transformers.t_metrics([metric])[0]
+
+        assert payload["predefined_metric_spec"] == {
+            "metric_spec_name": "general_quality_v1",
+            "metric_spec_parameters": {"rubric_group_key": "custom_rubrics"},
+        }
+
+    def test_t_metrics_merges_rubric_group_name_without_mutating_params(self):
+        params = {"guidelines": "Be concise."}
+        metric = agentplatform_genai_types.Metric(
+            name="general_quality_v1",
+            rubric_group_name="custom_rubrics",
+            metric_spec_parameters=params,
+        )
+
+        payload = _transformers.t_metrics([metric])[0]
+
+        assert payload["predefined_metric_spec"]["metric_spec_parameters"] == {
+            "guidelines": "Be concise.",
+            "rubric_group_key": "custom_rubrics",
+        }
+        assert params == {"guidelines": "Be concise."}
+
+    @pytest.mark.parametrize("param_key", ["rubric_group_key", "rubricGroupKey"])
+    def test_t_metrics_preserves_explicit_rubric_group_key(self, param_key):
+        metric = agentplatform_genai_types.Metric(
+            name="general_quality_v1",
+            rubric_group_name="fallback_group",
+            metric_spec_parameters={param_key: "explicit_group"},
+        )
+
+        payload = _transformers.t_metrics([metric])[0]
+
+        assert payload["predefined_metric_spec"]["metric_spec_parameters"] == {
+            param_key: "explicit_group"
+        }
+
+    def test_predefined_handler_sends_rubric_group_key_after_cached_default(self):
+        api_client = self._mock_api_client()
+        rubric_metric = _evals_metric_loaders.RubricMetric
+
+        # Warm the cache with an unparameterized metric (e.g. generate_rubrics).
+        rubric_metric.GENERAL_QUALITY.resolve(api_client)
+        resolved = rubric_metric.GENERAL_QUALITY(
+            rubric_group_name="custom_rubrics"
+        ).resolve(api_client)
+        handler = _evals_metric_handlers.get_handler_for_metric(
+            evals.Evals(api_client_=api_client), resolved
+        )
+
+        result = handler.get_metric_result(self._EVAL_CASE, response_index=0)
+
+        assert result.score == 1.0
+        request_body = api_client.request.call_args[0][2]
+        assert request_body["metrics"][0]["predefined_metric_spec"][
+            "metric_spec_parameters"
+        ] == {"rubric_group_key": "custom_rubrics"}
+
+    def test_resolve_evaluation_run_metrics_sends_rubric_group_key(self):
+        metric = _evals_metric_loaders.RubricMetric.GENERAL_QUALITY(
+            rubric_group_name="custom_rubrics"
+        )
+
+        resolved = _evals_common._resolve_evaluation_run_metrics(
+            [metric], api_client=mock.MagicMock()
+        )
+
+        predefined_spec = resolved[0].metric_config.predefined_metric_spec
+        assert predefined_spec.metric_spec_name == "general_quality_v3"
+        assert predefined_spec.metric_spec_parameters == {
+            "rubric_group_key": "custom_rubrics"
+        }
+
 
 class TestStepBasedLLMMetric:
     """Unit tests for StepBasedLLMMetric."""
